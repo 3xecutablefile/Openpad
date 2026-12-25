@@ -39,6 +39,12 @@ struct OverviewView: View {
                 HStack {
                     Label(model.trackpadAvailable ? "Trackpad connected" : "No trackpad found", systemImage: model.trackpadAvailable ? "checkmark.circle" : "exclamationmark.triangle")
                     Spacer()
+                    Label(
+                        model.eventTapActive ? "Event tap live" : "Event tap inactive",
+                        systemImage: model.eventTapActive ? "dot.radiowaves.left.and.right" : "exclamationmark.triangle"
+                    )
+                    .foregroundStyle(model.eventTapActive ? Color.secondary : Color.orange)
+                    Spacer()
                     Text("Layout: \(model.currentLayoutName)")
                         .foregroundStyle(.secondary)
                 }

@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/3xecutablefile/Openpad?display_name=tag)](https://github.com/3xecutablefile/Openpad/releases/latest)
 
 <p align="center">
-  <img src="docs/openpad-zones.svg" alt="OpenPad trackpad zones: left brightness slider, right volume slider, top media buttons, middle draw pad, and optional bottom slider while Right Option is held" width="880">
+  <img src="docs/openpad-zones.svg" alt="OpenPad trackpad zones: left brightness slider, right volume slider, one centered top Play/Pause button, middle draw pad, and optional bottom slider while Right Option is held" width="880">
 </p>
 
 OpenPad is a native, MIT-licensed macOS app with a full SwiftUI window and a menu bar extra. Hold **Right Option** (configurable) and a MacBook trackpad or Magic Trackpad turns into sliders, buttons, and a draw pad. Two-finger gestures always pass through to macOS.
@@ -37,7 +37,7 @@ Requires macOS 14+ and a built-in or Magic Trackpad.
 | **Left edge** | Continuous slider with haptic ticks. Default: display brightness. |
 | **Right edge** | Continuous slider with haptic ticks. Default: volume. |
 | **Bottom edge** | Optional third slider. Off in the Everyday layout. |
-| **Top button bar** | 1–8 tap buttons. Default: Previous, Play/Pause, Next. Rows of 3 or fewer can use custom widths. |
+| **Top button bar** | 1–8 tap buttons. Default: one centered Play/Pause button. Rows of 3 or fewer can use custom widths. |
 | **Middle draw pad** | One-stroke shapes via a pure-Swift [$1 Unistroke Recognizer](https://depts.washington.edu/acelab/proj/dollar/). Circle → Mission Control, Checkmark → Notes, Z → Undo, Swipe Up → New Tab. Unrecognized strokes do nothing. |
 
 Any zone can be disabled. A disabled zone behaves like a normal trackpad.
@@ -92,12 +92,12 @@ Without that permission, volume, brightness, playback, Mission Control, and open
 
 OpenPad launches a native macOS window (~960×640) with a sidebar for everything:
 
-- **Overview** — live 4-zone trackpad diagram, Enabled/Paused switch, Accessibility card, and Test buttons.
+- **Overview** — live 4-zone trackpad diagram, Enabled/Paused switch, Accessibility card, event-tap status, and Test buttons.
 - **Zones & Actions** — edit, reorder, duplicate, and disable buttons; record shortcuts; pick apps, URLs, system actions, or shell commands; choose SF Symbols and tints.
 - **Presets** — starter profiles, the full layout catalog, and custom presets.
 - **Shapes / Layouts & Apps** — the existing shape trainer and per-app layout rules.
 - **Trigger & Appearance** — hold vs toggle, freeze cursor while active, zone metrics, haptics, HUD, Launch at Login, Dock vs menu-bar-only.
-- **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, version, and memory.
+- **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, version, memory, and whether the event tap is live.
 
 Click the Dock icon or choose **Open OpenPad…** in the menu bar to reopen the window.
 

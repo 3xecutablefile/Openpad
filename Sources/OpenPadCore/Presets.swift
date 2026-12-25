@@ -40,7 +40,7 @@ public enum PresetCatalog {
         LayoutPreset(
             id: "starter-productivity",
             name: "Default / Productivity",
-            summary: "Everyday brightness, volume, media buttons, and shapes."
+            summary: "Everyday brightness, volume, a centered Play/Pause button, and shapes."
         ) { everyday.makeLayout() },
         LayoutPreset(
             id: "starter-media",
@@ -70,7 +70,7 @@ public enum PresetCatalog {
     public static let everyday = LayoutPreset(
         id: "everyday",
         name: "Everyday",
-        summary: "Brightness, volume, media buttons, and the default shapes."
+        summary: "Brightness, volume, a centered Play/Pause button, and the default shapes."
     ) {
         PadLayout(
             name: "Everyday",
@@ -94,10 +94,7 @@ public enum PresetCatalog {
             rightSlider: SliderSlot(binding: .volume),
             bottomSlider: SliderSlot(binding: .switchTabs),
             buttons: [
-                PadButton(label: "Previous", action: .previousTrack),
-                PadButton(label: "Play/Pause", action: .playPause),
-                PadButton(label: "Next", action: .nextTrack),
-                PadButton(label: "Mute", action: .mute)
+                PadButton(label: "Play/Pause", action: .playPause, symbolName: "playpause.fill")
             ]
         )
     }
@@ -113,10 +110,7 @@ public enum PresetCatalog {
             leftSlider: SliderSlot(binding: .switchTabs),
             rightSlider: SliderSlot(binding: .zoom),
             buttons: [
-                PadButton(label: "Back", action: .back),
-                PadButton(label: "Reload", action: .reload),
-                PadButton(label: "Forward", action: .forward),
-                PadButton(label: "New Tab", action: .newTab)
+                PadButton(label: "Reload", action: .reload, symbolName: "arrow.clockwise")
             ]
         )
     }
@@ -132,10 +126,7 @@ public enum PresetCatalog {
             leftSlider: SliderSlot(binding: .undoRedo),
             rightSlider: SliderSlot(binding: .scroll),
             buttons: [
-                PadButton(label: "Copy", action: .copy),
-                PadButton(label: "Paste", action: .paste),
-                PadButton(label: "Undo", action: .undo),
-                PadButton(label: "Save", action: .keyboardShortcut(keyCode: 1, modifiers: .command))
+                PadButton(label: "Save", action: .keyboardShortcut(keyCode: 1, modifiers: .command), symbolName: "square.and.arrow.down")
             ]
         )
     }
@@ -151,9 +142,7 @@ public enum PresetCatalog {
             leftSlider: SliderSlot(binding: .displayBrightness),
             rightSlider: SliderSlot(binding: .volume),
             buttons: [
-                PadButton(label: "Shot", action: .screenshot),
-                PadButton(label: "Lock", action: .lockScreen),
-                PadButton(label: "Sleep", action: .sleepDisplay)
+                PadButton(label: "Shot", action: .screenshot, symbolName: "camera")
             ]
         )
     }
@@ -172,9 +161,7 @@ public enum PresetCatalog {
             )),
             rightSlider: SliderSlot(binding: .volume),
             buttons: [
-                PadButton(label: "Prev", action: .keyboardShortcut(keyCode: 123, modifiers: [])),
-                PadButton(label: "Next", action: .keyboardShortcut(keyCode: 124, modifiers: [])),
-                PadButton(label: "Desktop", action: .showDesktop)
+                PadButton(label: "Next", action: .keyboardShortcut(keyCode: 124, modifiers: []), symbolName: "arrow.right")
             ]
         )
     }
@@ -192,10 +179,7 @@ public enum PresetCatalog {
             rightSlider: SliderSlot(binding: .volume),
             bottomSlider: SliderSlot(binding: .keyboardBrightness),
             buttons: [
-                PadButton(label: "Mission", action: .missionControl),
-                PadButton(label: "Spotlight", action: .spotlight),
-                PadButton(label: "Desktop", action: .showDesktop),
-                PadButton(label: "Lock", action: .lockScreen)
+                PadButton(label: "Mission", action: .missionControl, symbolName: "rectangle.3.group")
             ]
         )
     }
@@ -222,9 +206,7 @@ public enum PresetCatalog {
         left: .switchTabs,
         right: .zoom,
         buttons: [
-            PadButton(label: "Back", action: .back),
-            PadButton(label: "Reload", action: .reload),
-            PadButton(label: "New Tab", action: .newTab)
+            PadButton(label: "Reload", action: .reload, symbolName: "arrow.clockwise")
         ]
     )
 
@@ -235,9 +217,7 @@ public enum PresetCatalog {
         left: .switchTabs,
         right: .zoom,
         buttons: [
-            PadButton(label: "Back", action: .back),
-            PadButton(label: "Reload", action: .reload),
-            PadButton(label: "New Tab", action: .newTab)
+            PadButton(label: "Reload", action: .reload, symbolName: "arrow.clockwise")
         ]
     )
 
@@ -248,9 +228,7 @@ public enum PresetCatalog {
         left: .undoRedo,
         right: .scroll,
         buttons: [
-            PadButton(label: "Palette", action: .keyboardShortcut(keyCode: 35, modifiers: [.command, .shift])),
-            PadButton(label: "Save", action: .keyboardShortcut(keyCode: 1, modifiers: .command)),
-            PadButton(label: "Terminal", action: .keyboardShortcut(keyCode: 50, modifiers: .control))
+            PadButton(label: "Save", action: .keyboardShortcut(keyCode: 1, modifiers: .command), symbolName: "square.and.arrow.down")
         ]
     )
 
@@ -261,9 +239,7 @@ public enum PresetCatalog {
         left: .undoRedo,
         right: .scroll,
         buttons: [
-            PadButton(label: "Palette", action: .keyboardShortcut(keyCode: 35, modifiers: [.command, .shift])),
-            PadButton(label: "Save", action: .keyboardShortcut(keyCode: 1, modifiers: .command)),
-            PadButton(label: "Chat", action: .keyboardShortcut(keyCode: 37, modifiers: .command))
+            PadButton(label: "Save", action: .keyboardShortcut(keyCode: 1, modifiers: .command), symbolName: "square.and.arrow.down")
         ]
     )
 
@@ -274,9 +250,7 @@ public enum PresetCatalog {
         left: .undoRedo,
         right: .scroll,
         buttons: [
-            PadButton(label: "Build", action: .keyboardShortcut(keyCode: 11, modifiers: .command)),
-            PadButton(label: "Run", action: .keyboardShortcut(keyCode: 15, modifiers: .command)),
-            PadButton(label: "Stop", action: .keyboardShortcut(keyCode: 47, modifiers: .command))
+            PadButton(label: "Run", action: .keyboardShortcut(keyCode: 15, modifiers: .command), symbolName: "play.fill")
         ]
     )
 
@@ -287,9 +261,7 @@ public enum PresetCatalog {
         left: .scroll,
         right: .zoom,
         buttons: [
-            PadButton(label: "New", action: .newTab),
-            PadButton(label: "Clear", action: .keyboardShortcut(keyCode: 40, modifiers: .command)),
-            PadButton(label: "Close", action: .closeTab)
+            PadButton(label: "New", action: .newTab, symbolName: "plus")
         ]
     )
 
@@ -300,9 +272,7 @@ public enum PresetCatalog {
         left: .scroll,
         right: .zoom,
         buttons: [
-            PadButton(label: "Back", action: .back),
-            PadButton(label: "Forward", action: .forward),
-            PadButton(label: "New Folder", action: .keyboardShortcut(keyCode: 45, modifiers: [.command, .shift]))
+            PadButton(label: "New Folder", action: .keyboardShortcut(keyCode: 45, modifiers: [.command, .shift]), symbolName: "folder.badge.plus")
         ]
     )
 
@@ -313,9 +283,7 @@ public enum PresetCatalog {
         left: .undoRedo,
         right: .scroll,
         buttons: [
-            PadButton(label: "New", action: .keyboardShortcut(keyCode: 45, modifiers: .command)),
-            PadButton(label: "Copy", action: .copy),
-            PadButton(label: "Paste", action: .paste)
+            PadButton(label: "New", action: .keyboardShortcut(keyCode: 45, modifiers: .command), symbolName: "square.and.pencil")
         ]
     )
 
@@ -344,9 +312,7 @@ public enum PresetCatalog {
         left: .undoRedo,
         right: .zoom,
         buttons: [
-            PadButton(label: "Copy", action: .copy),
-            PadButton(label: "Paste", action: .paste),
-            PadButton(label: "Zoom Fit", action: .keyboardShortcut(keyCode: 29, modifiers: [.shift]))
+            PadButton(label: "Zoom Fit", action: .keyboardShortcut(keyCode: 29, modifiers: [.shift]), symbolName: "arrow.up.left.and.arrow.down.right")
         ]
     )
 
@@ -357,9 +323,7 @@ public enum PresetCatalog {
         left: .switchTabs,
         right: .scroll,
         buttons: [
-            PadButton(label: "Jump", action: .keyboardShortcut(keyCode: 40, modifiers: .command)),
-            PadButton(label: "Unread", action: .keyboardShortcut(keyCode: 32, modifiers: [.option, .shift])),
-            PadButton(label: "New", action: .newTab)
+            PadButton(label: "Jump", action: .keyboardShortcut(keyCode: 40, modifiers: .command), symbolName: "magnifyingglass")
         ]
     )
 
@@ -370,9 +334,7 @@ public enum PresetCatalog {
         left: .undoRedo,
         right: .scroll,
         buttons: [
-            PadButton(label: "Search", action: .keyboardShortcut(keyCode: 35, modifiers: .command)),
-            PadButton(label: "New", action: .newTab),
-            PadButton(label: "Back", action: .back)
+            PadButton(label: "Search", action: .keyboardShortcut(keyCode: 35, modifiers: .command), symbolName: "magnifyingglass")
         ]
     )
 

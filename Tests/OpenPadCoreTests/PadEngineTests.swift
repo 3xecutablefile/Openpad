@@ -153,6 +153,19 @@ final class PadEngineTests: XCTestCase {
         XCTAssertTrue(lifted.hud.confirmationFlash)
     }
 
+    func testSingleCenteredTopButtonFiresFromEitherSide() {
+        let engine = PadEngine()
+        _ = engine.setTriggerHeld(true)
+        XCTAssertEqual(engine.currentLayout.buttons.count, 1)
+        _ = engine.handleFrame(frame(x: 0.08, y: 0.95))
+        let leftLift = engine.handleFrame(TrackpadFrame(touches: []))
+        XCTAssertEqual(leftLift.actions, [.playPause])
+
+        _ = engine.handleFrame(frame(x: 0.92, y: 0.95))
+        let rightLift = engine.handleFrame(TrackpadFrame(touches: []))
+        XCTAssertEqual(rightLift.actions, [.playPause])
+    }
+
     func testPausedEngineIgnoresTouches() {
         let engine = PadEngine()
         engine.setPaused(true)

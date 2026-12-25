@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
   <title id="title">OpenPad trackpad control zones</title>
-  <desc id="desc">MacBook trackpad split into four control zones while Right Option is held: left brightness slider, right volume slider, top media buttons, middle draw pad, and an optional bottom slider.</desc>
+  <desc id="desc">MacBook trackpad split into four control zones while Right Option is held: left brightness slider, right volume slider, one centered top Play/Pause button, middle draw pad, and an optional bottom slider.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b0f14"/>
@@ -40,12 +40,8 @@
 
     <!-- Top button bar -->
     <rect x="72" y="132" width="512" height="58" rx="16" fill="#243044" stroke="#5b6b82"/>
-    <rect x="84" y="142" width="156" height="38" rx="12" fill="#314158"/>
-    <rect x="250" y="142" width="156" height="38" rx="12" fill="#3b82f6"/>
-    <rect x="416" y="142" width="156" height="38" rx="12" fill="#314158"/>
-    <text x="162" y="167" text-anchor="middle" fill="#e5eef8" font-size="13" font-weight="600">Previous</text>
+    <rect x="232" y="142" width="192" height="38" rx="12" fill="#3b82f6"/>
     <text x="328" y="167" text-anchor="middle" fill="#f8fbff" font-size="13" font-weight="700">Play / Pause</text>
-    <text x="494" y="167" text-anchor="middle" fill="#e5eef8" font-size="13" font-weight="600">Next</text>
 
     <!-- Left slider -->
     <rect x="72" y="204" width="62" height="196" rx="16" fill="#2a2418" stroke="#c9a227"/>
@@ -93,7 +89,7 @@
 
       <rect x="0" y="134" width="14" height="14" rx="4" fill="#60a5fa"/>
       <text x="26" y="146" fill="#e5e7eb" font-size="14" font-weight="600">Top edge buttons</text>
-      <text x="26" y="166" fill="#9aa6b2" font-size="13">Previous / Play-Pause / Next</text>
+      <text x="26" y="166" fill="#9aa6b2" font-size="13">One centered Play / Pause</text>
 
       <rect x="0" y="190" width="14" height="14" rx="4" fill="#86efac"/>
       <text x="26" y="202" fill="#e5e7eb" font-size="14" font-weight="600">Middle draw pad</text>

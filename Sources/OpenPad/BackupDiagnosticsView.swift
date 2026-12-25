@@ -22,6 +22,7 @@ struct BackupDiagnosticsView: View {
             LabeledContent("Version", value: AppVersion.display)
             LabeledContent("Memory (RSS)", value: memoryText)
             LabeledContent("Permission", value: model.permissionTrusted ? "Granted" : "Not granted")
+            LabeledContent("Event tap", value: model.eventTapActive ? "Live" : "Inactive")
             if let lastError = model.lastError {
                 Text(lastError).foregroundStyle(.orange)
             }

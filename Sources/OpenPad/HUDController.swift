@@ -233,30 +233,31 @@ private struct PadCanvas: View {
     @ViewBuilder
     private func topButtons(layout: PadLayout?, metrics: ZoneMetrics, in size: CGSize) -> some View {
         let buttons = layout?.buttons ?? []
-        let widths = ButtonRow.normalizedWidths(for: buttons)
+        let slots = ButtonRow.visualSlots(for: buttons)
         let height = CGFloat(metrics.topHeight) * size.height
         let y = height / 2
         ZStack {
             zoneRect(x: 0, y: 1 - metrics.topHeight, w: 1, h: metrics.topHeight, active: state.activeZone == .topButtons, in: size)
-            HStack(spacing: 0) {
-                ForEach(Array(buttons.enumerated()), id: \.element.id) { index, button in
-                    let hovered = state.hoveredButtonIndex == index
-                    VStack(spacing: 2) {
-                        if let symbol = button.symbolName, !symbol.isEmpty {
-                            Image(systemName: symbol)
-                                .font(.caption)
-                        }
-                        Text(button.label)
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
+            ForEach(Array(buttons.enumerated()), id: \.element.id) { index, button in
+                let hovered = state.hoveredButtonIndex == index
+                let slot = slots.indices.contains(index) ? slots[index] : (start: 0.0, width: 0.0)
+                VStack(spacing: 2) {
+                    if let symbol = button.symbolName, !symbol.isEmpty {
+                        Image(systemName: symbol)
+                            .font(.caption)
                     }
-                    .frame(width: CGFloat(widths.indices.contains(index) ? widths[index] : 0) * size.width, height: height)
-                    .background(hovered ? Color.accentColor.opacity(0.42) : Color.clear)
-                    .opacity(button.isEnabled ? 1 : 0.4)
+                    Text(button.label)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
                 }
+                .frame(width: CGFloat(slot.width) * size.width, height: height)
+                .background(hovered ? Color.accentColor.opacity(0.42) : Color.clear)
+                .opacity(button.isEnabled ? 1 : 0.4)
+                .position(
+                    x: CGFloat(slot.start + slot.width / 2) * size.width,
+                    y: y
+                )
             }
-            .frame(width: size.width, height: height)
-            .position(x: size.width / 2, y: y)
         }
     }
 

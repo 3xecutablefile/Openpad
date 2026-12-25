@@ -81,8 +81,11 @@ struct TrackpadDiagramView: View {
     }
 
     private func topButtons(in size: CGSize, metrics: ZoneMetrics) -> some View {
-        HStack(spacing: 4) {
-            ForEach(layout.buttons) { button in
+        let slots = ButtonRow.visualSlots(for: layout.buttons)
+        let barHeight = size.height * metrics.topHeight
+        return ZStack {
+            ForEach(Array(layout.buttons.enumerated()), id: \.element.id) { index, button in
+                let slot = slots.indices.contains(index) ? slots[index] : (start: 0.0, width: 0.0)
                 VStack(spacing: 2) {
                     if let symbol = button.symbolName, !symbol.isEmpty {
                         Image(systemName: symbol)
@@ -91,12 +94,15 @@ struct TrackpadDiagramView: View {
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: max(CGFloat(slot.width) * size.width - 8, 0), height: max(barHeight - 12, 0))
                 .opacity(button.isEnabled ? 1 : 0.4)
+                .position(
+                    x: CGFloat(slot.start + slot.width / 2) * size.width,
+                    y: barHeight / 2
+                )
             }
         }
-        .padding(6)
-        .frame(height: size.height * metrics.topHeight)
+        .frame(height: barHeight)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 

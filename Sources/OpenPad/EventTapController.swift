@@ -18,10 +18,19 @@ final class EventTapController {
     private var localMonitor: Any?
     private var terminateObserver: NSObjectProtocol?
 
+    var isTapActive: Bool { tap != nil }
+
     func start() {
         startMonitors()
         startTap()
         observeTermination()
+    }
+
+    /// Recreates the event tap after Accessibility is granted post-launch.
+    func ensureTapRunning() {
+        if tap == nil {
+            startTap()
+        }
     }
 
     func stop() {
@@ -80,17 +89,13 @@ final class EventTapController {
     }
 
     private func startTap() {
+        if tap != nil { return }
         EventTapController.shared = self
         let mask = EventTapController.makeEventMask()
 
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: EventTapController.callback,
-            userInfo: nil
-        ) else {
+        let created = makeTap(location: .cghidEventTap, mask: mask)
+            ?? makeTap(location: .cgSessionEventTap, mask: mask)
+        guard let tap = created else {
             NSLog("OpenPad: CGEventTap unavailable; grant the input permission in System Settings.")
             return
         }
@@ -99,6 +104,17 @@ final class EventTapController {
         runLoopSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    private func makeTap(location: CGEventTapLocation, mask: CGEventMask) -> CFMachPort? {
+        CGEvent.tapCreate(
+            tap: location,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: EventTapController.callback,
+            userInfo: nil
+        )
     }
 
     /// Built from explicit `UInt64` bits so newer Swift compilers do not time out
@@ -172,6 +188,7 @@ final class EventTapController {
         let suppress = freeze || controller.shouldSuppressPointer()
         if suppress, EventTapController.isPointerEvent(type) {
             if freeze {
+                CursorFreeze.pin()
                 return nil
             }
             switch type {

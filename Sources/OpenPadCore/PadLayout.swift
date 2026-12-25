@@ -47,9 +47,7 @@ public struct PadLayout: Hashable, Codable, Sendable, Identifiable {
     }
 
     public static let defaultButtons: [PadButton] = [
-        PadButton(label: "Previous", action: .previousTrack),
-        PadButton(label: "Play/Pause", action: .playPause),
-        PadButton(label: "Next", action: .nextTrack)
+        PadButton(label: "Play/Pause", action: .playPause, symbolName: "playpause.fill")
     ]
 
     public func slider(for zone: PadZone) -> SliderSlot? {

@@ -58,6 +58,25 @@ public enum ButtonRow {
         return Array(repeating: 1 / Double(buttons.count), count: buttons.count)
     }
 
+    /// Visual slots along the top bar. A single button is centered at a
+    /// comfortable width; two or more buttons fill the bar using hit-test widths.
+    public static let singleButtonVisualWidth: Double = 0.36
+
+    public static func visualSlots(for buttons: [PadButton]) -> [(start: Double, width: Double)] {
+        guard !buttons.isEmpty else { return [] }
+        if buttons.count == 1 {
+            let width = singleButtonVisualWidth
+            return [((1 - width) / 2, width)]
+        }
+        let widths = normalizedWidths(for: buttons)
+        var start = 0.0
+        return widths.map { width in
+            let slot = (start, width)
+            start += width
+            return slot
+        }
+    }
+
     public static let defaultHysteresis: Double = 0.018
 
     public static func buttonIndex(

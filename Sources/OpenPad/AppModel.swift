@@ -7,6 +7,7 @@ final class AppModel: ObservableObject {
     @Published var settings: AppSettings
     @Published var hud = HUDState.hidden
     @Published var permissionTrusted = Permissions.isTrusted
+    @Published var eventTapActive = false
     @Published var trackpadAvailable = true
     @Published var lastError: String?
     @Published var activityLog = ActivityLog()
@@ -75,6 +76,7 @@ final class AppModel: ObservableObject {
             self?.deactivateFromEscape()
         }
         eventTap.start()
+        eventTapActive = eventTap.isTapActive
 
         workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -116,6 +118,7 @@ final class AppModel: ObservableObject {
         releaseCursorAndPad()
         trackpad.stop()
         eventTap.stop()
+        eventTapActive = false
         permissionTimer?.invalidate()
         confirmationClearWork?.cancel()
         if let workspaceObserver {
@@ -236,6 +239,10 @@ final class AppModel: ObservableObject {
 
     func recheckPermission() {
         permissionTrusted = Permissions.isTrusted
+        if permissionTrusted {
+            eventTap.ensureTapRunning()
+        }
+        eventTapActive = eventTap.isTapActive
     }
 
     func requestPermission() {
@@ -313,6 +320,10 @@ final class AppModel: ObservableObject {
     private func setCursorFrozen(_ frozen: Bool) {
         freezeCursor = frozen && !settings.paused
         if freezeCursor {
+            if !eventTap.isTapActive {
+                eventTap.ensureTapRunning()
+            }
+            eventTapActive = eventTap.isTapActive
             CursorFreeze.freeze()
         } else {
             CursorFreeze.restore()

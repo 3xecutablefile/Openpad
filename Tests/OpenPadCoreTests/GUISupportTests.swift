@@ -137,7 +137,7 @@ final class GUISupportTests: XCTestCase {
 
     func testDisabledTopButtonDoesNotFire() {
         var settings = PresetCatalog.factorySettings()
-        settings.layouts[0].buttons[1].isEnabled = false
+        settings.layouts[0].buttons[0].isEnabled = false
         settings.defaultLayoutID = settings.layouts[0].id
         let engine = PadEngine(settings: settings)
         _ = engine.setTriggerHeld(true)

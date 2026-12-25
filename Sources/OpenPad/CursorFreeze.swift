@@ -29,6 +29,18 @@ enum CursorFreeze {
         }
     }
 
+    /// Re-asserts the freeze so the pointer stays on the saved anchor while
+    /// pointer events are being swallowed.
+    static func pin() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard frozen else { return }
+        CGAssociateMouseAndMouseCursorPosition(0)
+        if let savedLocation {
+            CGWarpMouseCursorPosition(savedLocation)
+        }
+    }
+
     static func restore() {
         lock.lock()
         defer { lock.unlock() }
