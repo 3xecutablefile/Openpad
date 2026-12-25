@@ -12,7 +12,7 @@
   <img src="docs/openpad-zones.svg" alt="OpenPad trackpad zones: left brightness slider, right volume slider, top media buttons, middle draw pad, and optional bottom slider while Right Option is held" width="880">
 </p>
 
-OpenPad is a native, MIT-licensed macOS menu bar app. Hold **Right Option** (configurable) and a MacBook trackpad or Magic Trackpad turns into sliders, buttons, and a draw pad. Two-finger gestures always pass through to macOS.
+OpenPad is a native, MIT-licensed macOS app with a full SwiftUI window and a menu bar extra. Hold **Right Option** (configurable) and a MacBook trackpad or Magic Trackpad turns into sliders, buttons, and a draw pad. Two-finger gestures always pass through to macOS.
 
 ## Download
 
@@ -26,7 +26,7 @@ Non-developers can install a real `.dmg` in one click:
 xattr -cr /Applications/OpenPad.app
 ```
 
-4. Open OpenPad from Applications. It lives in the menu bar.
+4. Open OpenPad from Applications. The main window opens automatically; the menu bar extra stays available.
 
 Requires macOS 14+ and a built-in or Magic Trackpad.
 
@@ -62,7 +62,7 @@ bash scripts/bundle-app.sh
 open dist/OpenPad.app
 ```
 
-`scripts/bundle-app.sh` builds a release `OpenPad.app` with `Info.plist`, an app icon, and an ad-hoc signature. Move it to `/Applications`. OpenPad lives in the menu bar.
+`scripts/bundle-app.sh` builds a release `OpenPad.app` with `Info.plist`, an app icon, and an ad-hoc signature. Move it to `/Applications`. Launching OpenPad opens the main window.
 
 ```bash
 MAKE_DMG=1 bash scripts/bundle-app.sh
@@ -88,6 +88,19 @@ Raw trackpad coordinates do not need Accessibility. Freezing the pointer, hiding
 
 Without that permission, volume, brightness, playback, Mission Control, and opening apps or Shortcuts can still work. Copy, tabs, scroll, zoom, typed text, and pointer freeze need it.
 
+## GUI app
+
+OpenPad launches a native macOS window (~960×640) with a sidebar for everything:
+
+- **Overview** — live 4-zone trackpad diagram, Enabled/Paused switch, Accessibility card, and Test buttons.
+- **Zones & Actions** — edit, reorder, duplicate, and disable buttons; record shortcuts; pick apps, URLs, system actions, or shell commands; choose SF Symbols and tints.
+- **Presets** — starter profiles, the full layout catalog, and custom presets.
+- **Shapes / Layouts & Apps** — the existing shape trainer and per-app layout rules.
+- **Trigger & Appearance** — hold vs toggle, zone metrics, haptics, HUD, Launch at Login, Dock vs menu-bar-only.
+- **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, version, and memory.
+
+Click the Dock icon or choose **Open OpenPad…** in the menu bar to reopen the window.
+
 ## Use it
 
 1. Hold the trigger key (Right Option by default).
@@ -109,7 +122,7 @@ Other trigger keys: Left Option, Right/Left Command, Control, Left/Right Control
 
 ```
 Sources/OpenPadCore     Testable engine: zones, sliders, $1 recognizer, presets, JSON
-Sources/OpenPad         Menu bar app: MultitouchSupport, CGEventTap, HUD, Settings
+Sources/OpenPad         macOS app: SwiftUI window, menu bar, MultitouchSupport, CGEventTap, HUD
 ```
 
 `OpenPadCore` never talks to hardware. Tests drive `PadEngine` with `MockTrackpadInputProvider`.

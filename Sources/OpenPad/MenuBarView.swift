@@ -1,9 +1,10 @@
+import AppKit
 import SwiftUI
 import OpenPadCore
 
 struct MenuBarView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -17,19 +18,32 @@ struct MenuBarView: View {
                     .foregroundStyle(.orange)
             }
             Divider()
+            Button("Open OpenPad…") {
+                openMainWindow()
+            }
             Button(model.settings.paused ? "Resume" : "Pause") {
                 model.togglePaused()
             }
             Menu("Switch Preset") {
+                ForEach(PresetCatalog.starter) { preset in
+                    Button(preset.name) {
+                        model.applyPreset(preset)
+                    }
+                }
+                Divider()
                 ForEach(PresetCatalog.all) { preset in
                     Button(preset.name) {
                         model.applyPreset(preset)
                     }
                 }
-            }
-            Button("Open Settings…") {
-                NSApp.activate(ignoringOtherApps: true)
-                openSettings()
+                if !model.settings.customPresets.isEmpty {
+                    Divider()
+                    ForEach(model.settings.customPresets) { preset in
+                        Button(preset.name) {
+                            model.applyCustomPreset(preset)
+                        }
+                    }
+                }
             }
             Divider()
             Button("Quit OpenPad") {
@@ -38,5 +52,27 @@ struct MenuBarView: View {
         }
         .padding(12)
         .frame(width: 260)
+        .background(OpenWindowBridge())
+    }
+
+    private func openMainWindow() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: "main")
+        WindowCoordinator.shared.showMainWindow()
+    }
+}
+
+struct OpenWindowBridge: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onReceive(NotificationCenter.default.publisher(for: WindowCoordinator.openMainWindow)) { _ in
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: "main")
+            }
     }
 }

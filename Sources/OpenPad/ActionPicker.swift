@@ -5,98 +5,160 @@ import OpenPadCore
 
 struct ActionPicker: View {
     @Binding var action: PadAction
-    @State private var customKind: CustomKind = .shortcut
-    @State private var keyCode: String = "0"
-    @State private var typedText: String = ""
-    @State private var shortcutName: String = ""
-    @State private var urlString: String = "https://"
-    @State private var command = true
-    @State private var option = false
-    @State private var control = false
-    @State private var shift = false
+    var onTest: ((PadAction) -> Void)? = nil
+
+    @State private var kind: ActionKind = .system
+    @State private var keyCode: UInt16 = 0
+    @State private var modifiers: ShortcutModifiers = .command
+    @State private var typedText = ""
+    @State private var shortcutName = ""
+    @State private var urlString = "https://"
+    @State private var urlError: String?
+    @State private var appPath = ""
+    @State private var bundleID = ""
+    @State private var appName = ""
+    @State private var shellCommand = ""
+    @State private var systemAction: PadAction = .playPause
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Action", selection: catalogSelection) {
-                Text("None").tag("none")
-                ForEach(ActionCategory.allCases, id: \.self) { category in
-                    Section(category.rawValue) {
-                        ForEach(ActionCatalog.items.filter { $0.category == category }) { item in
-                            Text(item.title).tag(item.id)
-                        }
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Action type", selection: $kind) {
+                ForEach(ActionKind.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .onChange(of: kind) { _, newValue in
+                applyKind(newValue)
+            }
+
+            switch kind {
+            case .none:
+                Text("This control does nothing.")
+                    .foregroundStyle(.secondary)
+            case .system:
+                Picker("System / Media", selection: $systemAction) {
+                    ForEach(ActionCatalog.items) { item in
+                        Text(item.title).tag(item.action)
                     }
                 }
-                Text("Custom…").tag("custom")
-            }
-            if catalogSelection.wrappedValue == "custom" {
-                customEditor
-            }
-            Text(action.displayName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var catalogSelection: Binding<String> {
-        Binding(
-            get: {
-                if case .none = action { return "none" }
-                if let match = ActionCatalog.items.first(where: { $0.action == action }) {
-                    return match.id
+                .onChange(of: systemAction) { _, newValue in
+                    action = newValue
                 }
-                return "custom"
-            },
-            set: { newValue in
-                if newValue == "none" {
-                    action = .none
-                } else if newValue == "custom" {
-                    action = .keyboardShortcut(keyCode: 0, modifiers: .command)
-                } else if let item = ActionCatalog.items.first(where: { $0.id == newValue }) {
-                    action = item.action
+            case .shortcut:
+                ShortcutRecorder(keyCode: $keyCode, modifiers: $modifiers)
+                    .onChange(of: keyCode) { _, _ in
+                        action = .keyboardShortcut(keyCode: keyCode, modifiers: modifiers)
+                    }
+                    .onChange(of: modifiers) { _, _ in
+                        action = .keyboardShortcut(keyCode: keyCode, modifiers: modifiers)
+                    }
+            case .application:
+                HStack {
+                    Button("Choose Application…") { pickApplication() }
+                    Text(appName.isEmpty ? "No app selected" : appName)
+                        .foregroundStyle(.secondary)
                 }
+                TextField("Bundle identifier", text: $bundleID)
+                    .onChange(of: bundleID) { _, value in
+                        action = .openApplication(bundleIdentifier: value, name: appName.isEmpty ? value : appName)
+                    }
+                TextField("App path (optional)", text: $appPath)
+            case .url:
+                TextField("https://", text: $urlString)
+                    .onChange(of: urlString) { _, value in
+                        if URLValidation.isValid(value) {
+                            urlError = nil
+                            action = .openURL(value)
+                        } else {
+                            urlError = "Enter a valid http or https URL."
+                        }
+                    }
+                if let urlError {
+                    Text(urlError).font(.caption).foregroundStyle(.orange)
+                }
+            case .shell:
+                TextField("Shell command", text: $shellCommand)
+                    .onChange(of: shellCommand) { _, value in
+                        action = .runShellCommand(value)
+                    }
+            case .text:
+                TextField("Text snippet", text: $typedText)
+                    .onChange(of: typedText) { _, value in
+                        action = .typeText(value)
+                    }
+            case .appleShortcut:
+                TextField("Shortcut name", text: $shortcutName)
+                    .onChange(of: shortcutName) { _, value in
+                        action = .runShortcut(name: value)
+                    }
+            case .file:
+                Button("Choose File…") { pickPath(folders: false) }
+            case .folder:
+                Button("Choose Folder…") { pickPath(folders: true) }
             }
-        )
-    }
 
-    @ViewBuilder
-    private var customEditor: some View {
-        Picker("Custom type", selection: $customKind) {
-            ForEach(CustomKind.allCases) { kind in
-                Text(kind.title).tag(kind)
-            }
-        }
-        switch customKind {
-        case .shortcut:
             HStack {
-                Toggle("⌘", isOn: $command)
-                Toggle("⌥", isOn: $option)
-                Toggle("⌃", isOn: $control)
-                Toggle("⇧", isOn: $shift)
+                Text(action.displayName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let onTest {
+                    Button("Test") { onTest(action) }
+                }
             }
-            TextField("Key code", text: $keyCode)
-            Button("Apply Shortcut") {
-                var modifiers: ShortcutModifiers = []
-                if command { modifiers.insert(.command) }
-                if option { modifiers.insert(.option) }
-                if control { modifiers.insert(.control) }
-                if shift { modifiers.insert(.shift) }
-                action = .keyboardShortcut(keyCode: UInt16(keyCode) ?? 0, modifiers: modifiers)
-            }
-        case .text:
-            TextField("Text snippet", text: $typedText)
-            Button("Apply Text") { action = .typeText(typedText) }
-        case .appleShortcut:
-            TextField("Shortcut name", text: $shortcutName)
-            Button("Apply Shortcut") { action = .runShortcut(name: shortcutName) }
-        case .url:
-            TextField("URL", text: $urlString)
-            Button("Apply URL") { action = .openURL(urlString) }
+        }
+        .onAppear(perform: syncFromAction)
+        .onChange(of: action) { _, _ in
+            syncFromAction()
+        }
+    }
+
+    private func syncFromAction() {
+        switch action {
+        case .none:
+            kind = .none
+        case .keyboardShortcut(let code, let mods):
+            kind = .shortcut
+            keyCode = code
+            modifiers = mods
+        case .openApplication(let bundle, let name):
+            kind = .application
+            bundleID = bundle
+            appName = name
+        case .openURL(let value):
+            kind = .url
+            urlString = value
+        case .runShellCommand(let command):
+            kind = .shell
+            shellCommand = command
+        case .typeText(let text):
+            kind = .text
+            typedText = text
+        case .runShortcut(let name):
+            kind = .appleShortcut
+            shortcutName = name
+        case .openFile:
+            kind = .file
+        case .openFolder:
+            kind = .folder
+        default:
+            kind = .system
+            systemAction = action
+        }
+    }
+
+    private func applyKind(_ newValue: ActionKind) {
+        switch newValue {
+        case .none: action = .none
+        case .system: action = systemAction
+        case .shortcut: action = .keyboardShortcut(keyCode: keyCode, modifiers: modifiers)
         case .application:
-            Button("Choose Application…") { pickApplication() }
-        case .file:
-            Button("Choose File…") { pickPath(folders: false) }
-        case .folder:
-            Button("Choose Folder…") { pickPath(folders: true) }
+            action = .openApplication(bundleIdentifier: bundleID.isEmpty ? "com.apple.Notes" : bundleID, name: appName.isEmpty ? "Notes" : appName)
+        case .url: action = .openURL(urlString)
+        case .shell: action = .runShellCommand(shellCommand)
+        case .text: action = .typeText(typedText)
+        case .appleShortcut: action = .runShortcut(name: shortcutName)
+        case .file, .folder: break
         }
     }
 
@@ -104,12 +166,14 @@ struct ActionPicker: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
             let bundle = Bundle(url: url)
-            action = .openApplication(
-                bundleIdentifier: bundle?.bundleIdentifier ?? url.deletingPathExtension().lastPathComponent,
-                name: url.deletingPathExtension().lastPathComponent
-            )
+            appPath = url.path
+            appName = url.deletingPathExtension().lastPathComponent
+            bundleID = bundle?.bundleIdentifier ?? appName
+            action = .openApplication(bundleIdentifier: bundleID, name: appName)
         }
     }
 
@@ -123,16 +187,19 @@ struct ActionPicker: View {
     }
 }
 
-private enum CustomKind: String, CaseIterable, Identifiable {
-    case shortcut, text, appleShortcut, url, application, file, folder
+private enum ActionKind: String, CaseIterable, Identifiable {
+    case none, system, shortcut, application, url, shell, text, appleShortcut, file, folder
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .none: return "None"
+        case .system: return "System / Media Action"
         case .shortcut: return "Keyboard Shortcut"
+        case .application: return "Open Application"
+        case .url: return "Open URL"
+        case .shell: return "Run Shell Command"
         case .text: return "Type Text"
         case .appleShortcut: return "Apple Shortcut"
-        case .url: return "Open URL"
-        case .application: return "Open Application"
         case .file: return "Open File"
         case .folder: return "Open Folder"
         }

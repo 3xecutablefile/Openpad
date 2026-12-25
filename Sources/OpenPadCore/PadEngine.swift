@@ -180,9 +180,10 @@ public final class PadEngine: @unchecked Sendable {
                 let button = layout.buttons[index]
                 var hud = hudForIdle()
                 hud.title = button.label
-                hud.subtitle = button.action.displayName
+                hud.subtitle = button.isEnabled ? button.action.displayName : "Disabled"
                 hud.hoveredButton = button.label
-                return PadEngineOutput(suppressPointer: false, hapticTick: settings.hapticsEnabled, actions: [button.action], hud: hud)
+                let actions: [PadAction] = button.isEnabled ? [button.action] : []
+                return PadEngineOutput(suppressPointer: false, hapticTick: button.isEnabled && settings.hapticsEnabled, actions: actions, hud: hud)
             }
             return PadEngineOutput(hud: hudForIdle())
         case .middleDraw:

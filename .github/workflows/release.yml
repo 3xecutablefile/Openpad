@@ -105,7 +105,7 @@ jobs:
           xattr -cr /Applications/OpenPad.app
           ```
 
-          4. Open OpenPad from Applications. It lives in the menu bar. Hold **Right Option** (configurable) to turn the trackpad into the control pad.
+          4. Open OpenPad from Applications. The main window opens automatically. Hold **Right Option** (configurable) to turn the trackpad into the control pad.
 
           **OpenPad.app.zip** is the same app bundle if you prefer a zip. Verify downloads with **SHA256SUMS.txt**.
 

@@ -7,7 +7,7 @@ final class HUDController {
     private var hosting: NSHostingView<HUDRootView>?
     private var model = HUDViewModel()
 
-    func update(_ state: HUDState, position: HUDPosition) {
+    func update(_ state: HUDState, position: HUDPosition, opacity: Double = 1, scale: Double = 1) {
         if !state.isVisible || state.mode == .off {
             panel?.orderOut(nil)
             return
@@ -15,7 +15,8 @@ final class HUDController {
         ensurePanel()
         model.state = state
         hosting?.rootView = HUDRootView(model: model)
-        positionPanel(position)
+        panel?.alphaValue = CGFloat(min(max(opacity, 0.2), 1))
+        positionPanel(position, scale: scale)
         panel?.orderFrontRegardless()
     }
 
@@ -44,9 +45,11 @@ final class HUDController {
         self.hosting = hosting
     }
 
-    private func positionPanel(_ position: HUDPosition) {
+    private func positionPanel(_ position: HUDPosition, scale: Double = 1) {
         guard let panel else { return }
-        let size: NSSize = model.state.mode == .fullPad ? NSSize(width: 360, height: 240) : NSSize(width: 260, height: 120)
+        let clamped = min(max(scale, 0.7), 1.6)
+        let base: NSSize = model.state.mode == .fullPad ? NSSize(width: 360, height: 240) : NSSize(width: 260, height: 120)
+        let size = NSSize(width: base.width * clamped, height: base.height * clamped)
         panel.setContentSize(size)
         switch position {
         case .bottomCenter:

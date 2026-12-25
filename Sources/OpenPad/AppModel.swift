@@ -9,6 +9,9 @@ final class AppModel: ObservableObject {
     @Published var permissionTrusted = Permissions.isTrusted
     @Published var trackpadAvailable = true
     @Published var lastError: String?
+    @Published var activityLog = ActivityLog()
+    @Published var selectedSidebar: MainSidebarItem? = .overview
+    @Published var selectedZone: PadZone = .topButtons
 
     let engine: PadEngine
     private let trackpad = MultitouchSupportProvider()
@@ -17,14 +20,21 @@ final class AppModel: ObservableObject {
     private var suppressPointer = false
     private var workspaceObserver: NSObjectProtocol?
     private var permissionTimer: Timer?
+    private var becomeActiveObserver: NSObjectProtocol?
+    private var triggerGate = TriggerGate()
 
     init(settings: AppSettings = SettingsStore.load()) {
         self.settings = settings
         self.engine = PadEngine(settings: settings)
+        self.triggerGate.mode = settings.triggerMode
     }
 
     var currentLayoutName: String {
         engine.currentLayout.name
+    }
+
+    var currentLayout: PadLayout {
+        engine.currentLayout
     }
 
     func start() {
@@ -38,9 +48,11 @@ final class AppModel: ObservableObject {
         do {
             try trackpad.start()
             trackpadAvailable = true
+            log(.info, "Trackpad input started")
         } catch {
             trackpadAvailable = false
             lastError = "Could not start raw trackpad input. Connect a built-in or Magic Trackpad."
+            log(.error, lastError ?? "Trackpad unavailable")
         }
 
         eventTap.shouldSuppressPointer = { [weak self] in
@@ -62,12 +74,21 @@ final class AppModel: ObservableObject {
         }
         engine.setFrontmostBundleIdentifier(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
 
+        becomeActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.recheckPermission()
+        }
+
         if !Permissions.isTrusted {
             Permissions.promptIfNeeded()
         }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            self?.permissionTrusted = Permissions.isTrusted
+            self?.recheckPermission()
         }
+        log(.info, "OpenPad ready")
     }
 
     func stop() {
@@ -76,6 +97,9 @@ final class AppModel: ObservableObject {
         permissionTimer?.invalidate()
         if let workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
+        }
+        if let becomeActiveObserver {
+            NotificationCenter.default.removeObserver(becomeActiveObserver)
         }
         SettingsStore.save(settings)
     }
@@ -94,6 +118,7 @@ final class AppModel: ObservableObject {
     func togglePaused() {
         settings.paused.toggle()
         persistAndApply()
+        log(.info, settings.paused ? "OpenPad paused" : "OpenPad enabled")
     }
 
     func applyPreset(_ preset: LayoutPreset) {
@@ -106,6 +131,27 @@ final class AppModel: ObservableObject {
         }
         settings.defaultLayoutID = layout.id
         persistAndApply()
+        log(.info, "Applied preset \(preset.name)")
+    }
+
+    func applyCustomPreset(_ preset: CustomPreset) {
+        var layout = preset.layout
+        if let index = settings.layouts.firstIndex(where: { $0.id == settings.defaultLayoutID }) {
+            layout.id = settings.layouts[index].id
+            settings.layouts[index] = layout
+        } else {
+            settings.layouts.append(layout)
+            settings.defaultLayoutID = layout.id
+        }
+        persistAndApply()
+        log(.info, "Applied custom preset \(preset.name)")
+    }
+
+    func saveCurrentAsCustomPreset(name: String) {
+        let preset = CustomPresetLibrary.saveCurrent(name: name, from: settings)
+        settings.customPresets.append(preset)
+        persistAndApply()
+        log(.info, "Saved custom preset \(name)")
     }
 
     func importLayout(from url: URL) {
@@ -115,8 +161,10 @@ final class AppModel: ObservableObject {
             layout.id = UUID()
             settings.layouts.append(layout)
             persistAndApply()
+            log(.info, "Imported layout \(layout.name)")
         } catch {
             lastError = "Could not import layout: \(error.localizedDescription)"
+            log(.error, lastError ?? "Import failed")
         }
     }
 
@@ -124,24 +172,88 @@ final class AppModel: ObservableObject {
         do {
             let data = try LayoutCodec.exportLayout(layout)
             try data.write(to: url, options: .atomic)
+            log(.info, "Exported layout \(layout.name)")
         } catch {
             lastError = "Could not export layout: \(error.localizedDescription)"
+            log(.error, lastError ?? "Export failed")
+        }
+    }
+
+    func importConfig(from url: URL) {
+        do {
+            let data = try Data(contentsOf: url)
+            settings = try ConfigArchive.importSettings(from: data)
+            persistAndApply()
+            log(.info, "Imported configuration")
+        } catch {
+            lastError = "Could not import config: \(error.localizedDescription)"
+            log(.error, lastError ?? "Config import failed")
+        }
+    }
+
+    func exportConfig(to url: URL) {
+        do {
+            let data = try ConfigArchive.export(settings)
+            try data.write(to: url, options: .atomic)
+            log(.info, "Exported configuration")
+        } catch {
+            lastError = "Could not export config: \(error.localizedDescription)"
+            log(.error, lastError ?? "Config export failed")
+        }
+    }
+
+    func resetToDefaults() {
+        settings = PresetCatalog.factorySettings()
+        persistAndApply()
+        log(.info, "Reset to defaults")
+    }
+
+    func recheckPermission() {
+        permissionTrusted = Permissions.isTrusted
+    }
+
+    func requestPermission() {
+        Permissions.promptIfNeeded()
+        Permissions.openSystemSettings()
+        recheckPermission()
+    }
+
+    func testAction(_ action: PadAction) {
+        ActionExecutor.perform(action)
+        log(.action, "Tested \(action.displayName)")
+    }
+
+    func clearActivityLog() {
+        activityLog.clear()
+        objectWillChange.send()
+    }
+
+    func updateCurrentLayout(_ mutate: (inout PadLayout) -> Void) {
+        updateSettings { settings in
+            let layoutID = engine.currentLayout.id
+            guard let index = settings.layouts.firstIndex(where: { $0.id == layoutID })
+                    ?? settings.layouts.firstIndex(where: { $0.id == settings.defaultLayoutID }) else { return }
+            mutate(&settings.layouts[index])
         }
     }
 
     private func applyRuntimeSettings() {
         engine.updateSettings(settings)
+        triggerGate.mode = settings.triggerMode
         LaunchAtLogin.setEnabled(settings.launchAtLogin)
         if settings.paused {
             suppressPointer = false
-            hudController.update(.hidden, position: settings.hudPosition)
+            hudController.update(.hidden, position: settings.hudPosition, opacity: settings.hudOpacity, scale: settings.hudScale)
         }
+        WindowCoordinator.shared.applyActivationPolicy(windowVisible: WindowCoordinator.shared.mainWindowVisible, settings: settings)
     }
 
     private func handleModifierFlags(_ flags: UInt64) {
         let held = settings.triggerKey.isHeld(in: flags)
-        if held != engine.triggerHeld {
-            let output = engine.setTriggerHeld(held)
+        let active = triggerGate.update(modifierHeld: held)
+        if active != engine.triggerHeld {
+            let output = engine.setTriggerHeld(active)
+            log(.trigger, active ? "Pad activated" : "Pad released")
             apply(output)
         }
     }
@@ -158,8 +270,52 @@ final class AppModel: ObservableObject {
         }
         for action in output.actions {
             ActionExecutor.perform(action)
+            if action != .none {
+                log(.action, action.displayName)
+            }
         }
         hud = output.hud
-        hudController.update(output.hud, position: settings.hudPosition)
+        hudController.update(output.hud, position: settings.hudPosition, opacity: settings.hudOpacity, scale: settings.hudScale)
+    }
+
+    private func log(_ kind: ActivityLogEntry.Kind, _ message: String) {
+        activityLog.append(kind: kind, message: message)
+        objectWillChange.send()
+    }
+}
+
+enum MainSidebarItem: String, CaseIterable, Identifiable, Hashable {
+    case overview
+    case zones
+    case presets
+    case shapes
+    case layouts
+    case appearance
+    case backup
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: return "Overview"
+        case .zones: return "Zones & Actions"
+        case .presets: return "Presets"
+        case .shapes: return "Shapes"
+        case .layouts: return "Layouts & Apps"
+        case .appearance: return "Trigger & Appearance"
+        case .backup: return "Backup & Diagnostics"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .overview: return "rectangle.and.hand.point.up.left"
+        case .zones: return "square.split.2x2"
+        case .presets: return "square.stack.3d.up"
+        case .shapes: return "scribble"
+        case .layouts: return "rectangle.3.group"
+        case .appearance: return "slider.horizontal.3"
+        case .backup: return "externaldrive"
+        }
     }
 }

@@ -36,6 +36,29 @@ public enum PresetCatalog {
         safari, chrome, vsCode, cursor, xcode, terminal, finder, notes, music, spotify, figma, slack, notion
     ]
 
+    public static let starter: [LayoutPreset] = [
+        LayoutPreset(
+            id: "starter-productivity",
+            name: "Default / Productivity",
+            summary: "Everyday brightness, volume, media buttons, and shapes."
+        ) { everyday.makeLayout() },
+        LayoutPreset(
+            id: "starter-media",
+            name: "Media & Audio",
+            summary: "Playback, scrub, and volume."
+        ) { media.makeLayout() },
+        LayoutPreset(
+            id: "starter-developer",
+            name: "Developer",
+            summary: "Undo, scroll, save, and terminal-friendly shortcuts."
+        ) { vsCode.makeLayout() },
+        LayoutPreset(
+            id: "starter-windows",
+            name: "Window & Spaces",
+            summary: "Mission Control, Spotlight, Desktop, and lock."
+        ) { macControls.makeLayout() }
+    ]
+
     public static func preset(id: String) -> LayoutPreset? {
         all.first { $0.id == id }
     }

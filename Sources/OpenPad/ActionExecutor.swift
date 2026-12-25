@@ -94,6 +94,8 @@ enum ActionExecutor {
             type(text)
         case .runShortcut(let name):
             run("/usr/bin/shortcuts", ["run", name])
+        case .runShellCommand(let command):
+            run("/bin/zsh", ["-lc", command])
         }
     }
 

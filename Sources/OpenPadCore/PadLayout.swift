@@ -123,6 +123,17 @@ public struct AppSettings: Hashable, Codable, Sendable {
     public var layouts: [PadLayout]
     public var appRules: [AppLayoutRule]
     public var globalShapes: [ShapeDefinition]
+    public var triggerMode: TriggerMode
+    public var closeWindowBehavior: CloseWindowBehavior
+    public var hudOpacity: Double
+    public var hudScale: Double
+    public var customPresets: [CustomPreset]
+
+    private enum CodingKeys: String, CodingKey {
+        case triggerKey, launchAtLogin, hapticsEnabled, hudMode, hudPosition, paused
+        case recognitionThreshold, defaultLayoutID, layouts, appRules, globalShapes
+        case triggerMode, closeWindowBehavior, hudOpacity, hudScale, customPresets
+    }
 
     public init(
         triggerKey: ModifierKey = .rightOption,
@@ -135,7 +146,12 @@ public struct AppSettings: Hashable, Codable, Sendable {
         defaultLayoutID: UUID,
         layouts: [PadLayout],
         appRules: [AppLayoutRule] = [],
-        globalShapes: [ShapeDefinition] = ShapeLibrary.builtInShapes()
+        globalShapes: [ShapeDefinition] = ShapeLibrary.builtInShapes(),
+        triggerMode: TriggerMode = .hold,
+        closeWindowBehavior: CloseWindowBehavior = .keepInDock,
+        hudOpacity: Double = 1,
+        hudScale: Double = 1,
+        customPresets: [CustomPreset] = []
     ) {
         self.triggerKey = triggerKey
         self.launchAtLogin = launchAtLogin
@@ -148,6 +164,31 @@ public struct AppSettings: Hashable, Codable, Sendable {
         self.layouts = layouts
         self.appRules = appRules
         self.globalShapes = globalShapes
+        self.triggerMode = triggerMode
+        self.closeWindowBehavior = closeWindowBehavior
+        self.hudOpacity = min(max(hudOpacity, 0.2), 1)
+        self.hudScale = min(max(hudScale, 0.7), 1.6)
+        self.customPresets = customPresets
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        triggerKey = try container.decodeIfPresent(ModifierKey.self, forKey: .triggerKey) ?? .rightOption
+        launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        hapticsEnabled = try container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        hudMode = try container.decodeIfPresent(HUDMode.self, forKey: .hudMode) ?? .minimal
+        hudPosition = try container.decodeIfPresent(HUDPosition.self, forKey: .hudPosition) ?? .bottomCenter
+        paused = try container.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        recognitionThreshold = try container.decodeIfPresent(Double.self, forKey: .recognitionThreshold) ?? ShapeLibrary.defaultThreshold
+        layouts = try container.decodeIfPresent([PadLayout].self, forKey: .layouts) ?? []
+        defaultLayoutID = try container.decodeIfPresent(UUID.self, forKey: .defaultLayoutID) ?? layouts.first?.id ?? UUID()
+        appRules = try container.decodeIfPresent([AppLayoutRule].self, forKey: .appRules) ?? []
+        globalShapes = try container.decodeIfPresent([ShapeDefinition].self, forKey: .globalShapes) ?? ShapeLibrary.builtInShapes()
+        triggerMode = try container.decodeIfPresent(TriggerMode.self, forKey: .triggerMode) ?? .hold
+        closeWindowBehavior = try container.decodeIfPresent(CloseWindowBehavior.self, forKey: .closeWindowBehavior) ?? .keepInDock
+        hudOpacity = min(max(try container.decodeIfPresent(Double.self, forKey: .hudOpacity) ?? 1, 0.2), 1)
+        hudScale = min(max(try container.decodeIfPresent(Double.self, forKey: .hudScale) ?? 1, 0.7), 1.6)
+        customPresets = try container.decodeIfPresent([CustomPreset].self, forKey: .customPresets) ?? []
     }
 
     public func layout(forBundleIdentifier bundleIdentifier: String?) -> PadLayout {

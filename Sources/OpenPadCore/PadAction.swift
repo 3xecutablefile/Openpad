@@ -52,6 +52,7 @@ public enum PadAction: Hashable, Codable, Sendable {
     case keyboardShortcut(keyCode: UInt16, modifiers: ShortcutModifiers)
     case typeText(String)
     case runShortcut(name: String)
+    case runShellCommand(String)
 
     public var displayName: String {
         switch self {
@@ -96,11 +97,14 @@ public enum PadAction: Hashable, Codable, Sendable {
         case .openFolder(let path): return "Open Folder \(URL(fileURLWithPath: path).lastPathComponent)"
         case .openURL(let url): return "Open \(url)"
         case .keyboardShortcut(let keyCode, let modifiers):
-            return "Shortcut \(modifiers.displayName)\(keyCode)"
+            return "Shortcut \(ShortcutFormatting.display(keyCode: keyCode, modifiers: modifiers))"
         case .typeText(let text):
             let clipped = text.count > 24 ? String(text.prefix(24)) + "…" : text
             return "Type “\(clipped)”"
         case .runShortcut(let name): return "Shortcut: \(name)"
+        case .runShellCommand(let command):
+            let clipped = command.count > 28 ? String(command.prefix(28)) + "…" : command
+            return "Run \(clipped)"
         }
     }
 
@@ -109,7 +113,7 @@ public enum PadAction: Hashable, Codable, Sendable {
         case .none, .playPause, .nextTrack, .previousTrack, .volumeUp, .volumeDown, .volumeSet, .mute,
              .brightnessUp, .brightnessDown, .brightnessSet, .keyboardBrightnessUp, .keyboardBrightnessDown,
              .sleepDisplay, .missionControl, .appWindows, .showDesktop, .spotlight,
-             .openApplication, .openFile, .openFolder, .openURL, .runShortcut:
+             .openApplication, .openFile, .openFolder, .openURL, .runShortcut, .runShellCommand:
             return false
         default:
             return true
