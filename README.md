@@ -109,6 +109,8 @@ Click the Dock icon or choose **Open OpenPad…** in the menu bar to reopen the 
 4. Draw a circle, check, Z, or upward swipe in the middle.
 5. Release the key, or press Escape to cancel immediately.
 
+If you run out of trackpad while sliding, lift and put your finger back down: OpenPad keeps the previous slider position and continues from there until you release the pad.
+
 While the pad is active, **Freeze Cursor While Active** (on by default) keeps the pointer still and ignores clicks so nothing behind OpenPad is pressed. The HUD shows a live finger dot, the hovered zone or button, and the action that will fire when you lift.
 
 Other trigger keys: Left Option, Right/Left Command, Control, Left/Right Control, Fn/Globe, Left/Right Shift.

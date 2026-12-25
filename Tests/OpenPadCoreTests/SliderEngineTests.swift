@@ -23,6 +23,19 @@ final class SliderEngineTests: XCTestCase {
         XCTAssertLessThan(update.steps, 0)
     }
 
+    func testResumeFromPreservedLevelDoesNotJump() {
+        var engine = SliderEngine(configuration: SliderConfiguration(stepSize: 0.1))
+        engine.begin(at: 0.40)
+        engine.end()
+        engine.begin(at: 0.40)
+        let stay = engine.update(position: 0.40)
+        XCTAssertEqual(stay.steps, 0)
+        XCTAssertEqual(stay.level, 0.40, accuracy: 0.001)
+        let down = engine.update(position: 0.10)
+        XCTAssertEqual(down.steps, -3)
+        XCTAssertEqual(down.level, 0.10, accuracy: 0.001)
+    }
+
     func testVolumeBindingMapsStepsToActions() {
         XCTAssertEqual(SliderBinding.volume.action(for: 1), .volumeUp)
         XCTAssertEqual(SliderBinding.volume.action(for: -1), .volumeDown)

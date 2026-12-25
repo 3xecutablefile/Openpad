@@ -15,6 +15,13 @@ public struct PadPoint: Hashable, Codable, Sendable {
         let dy = other.y - y
         return (dx * dx + dy * dy).squareRoot()
     }
+
+    public func applying(dx: Double, dy: Double) -> PadPoint {
+        PadPoint(
+            x: GeometryMath.clamp(x + dx),
+            y: GeometryMath.clamp(y + dy)
+        )
+    }
 }
 
 public struct PadRect: Hashable, Codable, Sendable {

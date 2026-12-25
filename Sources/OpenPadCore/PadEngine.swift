@@ -35,6 +35,11 @@ public final class PadEngine: @unchecked Sendable {
     private var lastHUD = HUDState.hidden
     private var lastSettledZone: PadZone = .none
     private var lastSettledButtonIndex: Int?
+    private var virtualFinger: PadPoint?
+    private var lastRawFinger: PadPoint?
+    private var sliderVirtualAxis: [PadZone: Double] = [:]
+    private var lastRawSliderAxis: Double?
+    private var lastSliderZone: PadZone = .none
 
     public init(settings: AppSettings = PresetCatalog.factorySettings()) {
         self.settings = settings
@@ -46,13 +51,13 @@ public final class PadEngine: @unchecked Sendable {
 
     public func updateSettings(_ settings: AppSettings) {
         self.settings = settings
-        resetGesture()
+        resetSession()
     }
 
     public func setPaused(_ paused: Bool) {
         settings.paused = paused
         if paused {
-            resetGesture()
+            resetSession()
         }
     }
 
@@ -63,12 +68,12 @@ public final class PadEngine: @unchecked Sendable {
     public func setTriggerHeld(_ held: Bool) -> PadEngineOutput {
         triggerHeld = held
         if !held {
-            lastSettledZone = .none
-            lastSettledButtonIndex = nil
             let output = finishGestureIfNeeded()
+            resetSession()
             lastOutput = output
             return output
         }
+        resetSession()
         let output = PadEngineOutput(hud: hudForIdle())
         lastOutput = output
         return output
@@ -76,7 +81,7 @@ public final class PadEngine: @unchecked Sendable {
 
     public func handleFrame(_ frame: TrackpadFrame) -> PadEngineOutput {
         if settings.paused || !triggerHeld {
-            resetGesture()
+            resetSession()
             let output = PadEngineOutput()
             lastOutput = output
             return output
@@ -84,7 +89,7 @@ public final class PadEngine: @unchecked Sendable {
 
         let touching = frame.touching.filter { $0.size >= 0.08 }
         if touching.count >= 2 {
-            resetGesture()
+            endTouch()
             let output = PadEngineOutput(suppressPointer: false, hud: hudForIdle(subtitle: "Lift extra fingers to use the pad"))
             lastOutput = output
             return output
@@ -102,7 +107,7 @@ public final class PadEngine: @unchecked Sendable {
         }
 
         if capturedFingerID != finger.id {
-            resetGesture()
+            endTouch()
             capturedFingerID = finger.id
             return beginGesture(with: finger)
         }
@@ -131,15 +136,35 @@ public final class PadEngine: @unchecked Sendable {
             guard let slot = layout.slider(for: zone), slot.binding != .none else {
                 activeZone = .none
                 lastSettledZone = .none
+                virtualFinger = point
+                lastRawFinger = point
                 return passthroughOutput(finger: point)
             }
+            let clutching = lastSliderZone == zone && sliderVirtualAxis[zone] != nil && virtualFinger != nil
             slider = SliderEngine(configuration: slot.configuration)
-            let axis = sliderAxis(for: zone, point: point)
-            slider.begin(at: axis)
-            var output = sliderOutput(zone: zone, slot: slot, update: SliderUpdate(steps: 0, level: axis, didTick: false), finger: point)
+            let rawAxis = sliderAxis(for: zone, point: point)
+            lastRawSliderAxis = rawAxis
+            lastRawFinger = point
+            if clutching, let preserved = sliderVirtualAxis[zone] {
+                slider.begin(at: preserved)
+            } else {
+                sliderVirtualAxis[zone] = rawAxis
+                virtualFinger = point
+                slider.begin(at: rawAxis)
+            }
+            lastSliderZone = zone
+            let level = displayedSliderLevel(slot: slot, axis: sliderVirtualAxis[zone] ?? rawAxis)
+            var output = sliderOutput(
+                zone: zone,
+                slot: slot,
+                update: SliderUpdate(steps: 0, level: level, didTick: false),
+                finger: virtualFinger ?? point
+            )
             output.hapticTick = zoneChanged && settings.hapticsEnabled
             return output
         case .topButtons:
+            virtualFinger = point
+            lastRawFinger = point
             hoveredButtonIndex = ButtonRow.buttonIndex(
                 atX: point.x,
                 buttons: layout.buttons,
@@ -151,10 +176,14 @@ public final class PadEngine: @unchecked Sendable {
             output.hapticTick = (zoneChanged || hoveredButtonIndex != nil) && settings.hapticsEnabled
             return output
         case .middleDraw:
+            virtualFinger = point
+            lastRawFinger = point
             var output = drawOutput(layout: layout, finger: point, matched: nil)
             output.hapticTick = zoneChanged && settings.hapticsEnabled
             return output
         case .none:
+            virtualFinger = point
+            lastRawFinger = point
             return passthroughOutput(finger: point)
         }
     }
@@ -167,8 +196,15 @@ public final class PadEngine: @unchecked Sendable {
             guard let slot = layout.slider(for: activeZone) else {
                 return passthroughOutput(finger: point)
             }
-            let axis = sliderAxis(for: activeZone, point: point)
-            let update = slider.update(position: axis)
+            let rawAxis = sliderAxis(for: activeZone, point: point)
+            let previousRaw = lastRawSliderAxis ?? rawAxis
+            let previousVirtual = sliderVirtualAxis[activeZone] ?? rawAxis
+            let virtualAxis = GeometryMath.clamp(previousVirtual + (rawAxis - previousRaw))
+            sliderVirtualAxis[activeZone] = virtualAxis
+            lastRawSliderAxis = rawAxis
+            virtualFinger = clutchedFinger(from: point)
+            lastRawFinger = point
+            let update = slider.update(position: virtualAxis)
             var actions: [PadAction] = []
             if update.steps != 0 {
                 let direction = update.steps > 0 ? 1 : -1
@@ -179,7 +215,7 @@ public final class PadEngine: @unchecked Sendable {
                     }
                 }
             }
-            var output = sliderOutput(zone: activeZone, slot: slot, update: update, finger: point)
+            var output = sliderOutput(zone: activeZone, slot: slot, update: update, finger: virtualFinger ?? point)
             output.actions = actions
             return output
         case .topButtons:
@@ -262,6 +298,15 @@ public final class PadEngine: @unchecked Sendable {
         default:
             return point.y
         }
+    }
+
+    private func displayedSliderLevel(slot: SliderSlot, axis: Double) -> Double {
+        slot.configuration.invert ? (1 - axis) : axis
+    }
+
+    private func clutchedFinger(from raw: PadPoint) -> PadPoint {
+        guard let lastRawFinger, let virtualFinger else { return raw }
+        return virtualFinger.applying(dx: raw.x - lastRawFinger.x, dy: raw.y - lastRawFinger.y)
     }
 
     private func sliderOutput(zone: PadZone, slot: SliderSlot, update: SliderUpdate, finger: PadPoint) -> PadEngineOutput {
@@ -354,11 +399,26 @@ public final class PadEngine: @unchecked Sendable {
         return "Hold \(settings.triggerKey.displayName) · slide, tap, or draw"
     }
 
-    private func resetGesture() {
+    private func endTouch() {
         slider.end()
         activeZone = .none
         stroke = []
         hoveredButtonIndex = nil
         capturedFingerID = nil
+        lastRawFinger = nil
+        lastRawSliderAxis = nil
+    }
+
+    private func resetGesture() {
+        endTouch()
+    }
+
+    private func resetSession() {
+        endTouch()
+        lastSettledZone = .none
+        lastSettledButtonIndex = nil
+        virtualFinger = nil
+        sliderVirtualAxis = [:]
+        lastSliderZone = .none
     }
 }

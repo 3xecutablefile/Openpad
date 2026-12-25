@@ -48,6 +48,43 @@ final class PadEngineTests: XCTestCase {
         XCTAssertTrue(moved.hapticTick)
     }
 
+    func testSliderClutchContinuesFromPreviousPositionAfterLift() {
+        let engine = PadEngine()
+        _ = engine.setTriggerHeld(true)
+        _ = engine.handleFrame(frame(x: 0.97, y: 0.70))
+        let firstDrag = engine.handleFrame(frame(x: 0.97, y: 0.40))
+        XCTAssertEqual(firstDrag.hud.sliderLevel ?? -1, 0.40, accuracy: 0.001)
+        XCTAssertEqual(firstDrag.hud.finger?.y ?? -1, 0.40, accuracy: 0.001)
+        XCTAssertTrue(firstDrag.actions.contains(.volumeDown))
+
+        _ = engine.handleFrame(TrackpadFrame(touches: []))
+
+        let reTouch = engine.handleFrame(frame(x: 0.97, y: 0.80))
+        XCTAssertEqual(reTouch.hud.sliderLevel ?? -1, 0.40, accuracy: 0.001)
+        XCTAssertEqual(reTouch.hud.finger?.y ?? -1, 0.40, accuracy: 0.001)
+        XCTAssertTrue(reTouch.actions.isEmpty)
+
+        let secondDrag = engine.handleFrame(frame(x: 0.97, y: 0.50))
+        XCTAssertEqual(secondDrag.hud.sliderLevel ?? -1, 0.10, accuracy: 0.001)
+        XCTAssertEqual(secondDrag.hud.finger?.y ?? -1, 0.10, accuracy: 0.001)
+        XCTAssertTrue(secondDrag.actions.contains(.volumeDown))
+        XCTAssertFalse(secondDrag.actions.contains(.volumeUp))
+    }
+
+    func testSliderClutchResetsOnlyWhenPadDeactivates() {
+        let engine = PadEngine()
+        _ = engine.setTriggerHeld(true)
+        _ = engine.handleFrame(frame(x: 0.97, y: 0.70))
+        _ = engine.handleFrame(frame(x: 0.97, y: 0.40))
+        _ = engine.handleFrame(TrackpadFrame(touches: []))
+        _ = engine.setTriggerHeld(false)
+
+        _ = engine.setTriggerHeld(true)
+        let restarted = engine.handleFrame(frame(x: 0.97, y: 0.80))
+        XCTAssertEqual(restarted.hud.sliderLevel ?? -1, 0.80, accuracy: 0.001)
+        XCTAssertEqual(restarted.hud.finger?.y ?? -1, 0.80, accuracy: 0.001)
+    }
+
     func testTopButtonFiresOnLift() {
         let engine = PadEngine()
         _ = engine.setTriggerHeld(true)
