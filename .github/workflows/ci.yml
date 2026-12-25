@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+      - name: Run unit tests
+        run: swift test
+      - name: Build OpenPad.app
+        run: bash scripts/bundle-app.sh
+      - name: Confirm app bundle
+        run: |
+          test -d dist/OpenPad.app
+          test -x dist/OpenPad.app/Contents/MacOS/OpenPad
