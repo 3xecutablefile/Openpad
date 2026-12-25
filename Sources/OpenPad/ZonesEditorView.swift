@@ -30,6 +30,10 @@ struct ZonesEditorView: View {
         .onAppear {
             selectedButtonID = model.currentLayout.buttons.first?.id
         }
+        .onChange(of: model.currentLayout.buttons.map(\.id)) { _, ids in
+            if let selectedButtonID, ids.contains(selectedButtonID) { return }
+            selectedButtonID = ids.first
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("OpenPadMoveButton"))) { notification in
             guard let id = notification.userInfo?["id"] as? UUID,
                   let to = notification.userInfo?["to"] as? Int,

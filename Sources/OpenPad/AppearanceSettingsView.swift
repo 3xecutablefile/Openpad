@@ -17,9 +17,13 @@ struct AppearanceSettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
+                Toggle("Freeze Cursor While Active", isOn: freezeCursorBinding)
                 Text(model.settings.triggerMode == .hold
-                     ? "Hold the key to turn the trackpad into a control pad. Release to restore normal pointing."
-                     : "Press the key once to turn the pad on, and again to turn it off.")
+                     ? "Hold the key to turn the trackpad into a control pad. Release to restore normal pointing. Escape cancels immediately."
+                     : "Press the key once to turn the pad on, and again to turn it off. Escape cancels immediately.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Freeze Cursor While Active keeps the pointer still for the whole time the pad is on, so clicks never land in the app behind OpenPad.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -46,6 +50,9 @@ struct AppearanceSettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
+                Text("The overlay is click-through and never takes focus, so shortcuts still go to the app you are using. Full Pad Overlay shows the live finger dot and hovered button.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Picker("Position", selection: hudPositionBinding) {
                     ForEach(HUDPosition.allCases) { position in
                         Text(position.displayName).tag(position)
@@ -91,6 +98,9 @@ struct AppearanceSettingsView: View {
     }
     private var triggerModeBinding: Binding<TriggerMode> {
         Binding(get: { model.settings.triggerMode }, set: { value in model.updateSettings { $0.triggerMode = value } })
+    }
+    private var freezeCursorBinding: Binding<Bool> {
+        Binding(get: { model.settings.freezeCursorWhileActive }, set: { value in model.updateSettings { $0.freezeCursorWhileActive = value } })
     }
     private var hapticsBinding: Binding<Bool> {
         Binding(get: { model.settings.hapticsEnabled }, set: { value in model.updateSettings { $0.hapticsEnabled = value } })

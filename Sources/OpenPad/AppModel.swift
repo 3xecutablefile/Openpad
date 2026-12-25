@@ -18,9 +18,12 @@ final class AppModel: ObservableObject {
     private let eventTap = EventTapController()
     private let hudController = HUDController()
     private var suppressPointer = false
+    private var freezeCursor = false
     private var workspaceObserver: NSObjectProtocol?
     private var permissionTimer: Timer?
     private var becomeActiveObserver: NSObjectProtocol?
+    private var terminateObserver: NSObjectProtocol?
+    private var confirmationClearWork: DispatchWorkItem?
     private var triggerGate = TriggerGate()
 
     init(settings: AppSettings = SettingsStore.load()) {
@@ -58,8 +61,18 @@ final class AppModel: ObservableObject {
         eventTap.shouldSuppressPointer = { [weak self] in
             self?.suppressPointer ?? false
         }
+        eventTap.shouldFreezeCursor = { [weak self] in
+            self?.freezeCursor ?? false
+        }
+        eventTap.isPadActive = { [weak self] in
+            guard let self else { return false }
+            return self.engine.triggerHeld && !self.settings.paused
+        }
         eventTap.onModifierFlags = { [weak self] flags in
             self?.handleModifierFlags(flags)
+        }
+        eventTap.onEscape = { [weak self] in
+            self?.deactivateFromEscape()
         }
         eventTap.start()
 
@@ -82,6 +95,14 @@ final class AppModel: ObservableObject {
             self?.recheckPermission()
         }
 
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.releaseCursorAndPad()
+        }
+
         if !Permissions.isTrusted {
             Permissions.promptIfNeeded()
         }
@@ -92,14 +113,19 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        releaseCursorAndPad()
         trackpad.stop()
         eventTap.stop()
         permissionTimer?.invalidate()
+        confirmationClearWork?.cancel()
         if let workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver)
         }
         if let becomeActiveObserver {
             NotificationCenter.default.removeObserver(becomeActiveObserver)
+        }
+        if let terminateObserver {
+            NotificationCenter.default.removeObserver(terminateObserver)
         }
         SettingsStore.save(settings)
     }
@@ -243,7 +269,12 @@ final class AppModel: ObservableObject {
         LaunchAtLogin.setEnabled(settings.launchAtLogin)
         if settings.paused {
             suppressPointer = false
+            setCursorFrozen(false)
             hudController.update(.hidden, position: settings.hudPosition, opacity: settings.hudOpacity, scale: settings.hudScale)
+        } else if engine.triggerHeld {
+            setCursorFrozen(settings.freezeCursorWhileActive)
+        } else {
+            setCursorFrozen(false)
         }
         WindowCoordinator.shared.applyActivationPolicy(windowVisible: WindowCoordinator.shared.mainWindowVisible, settings: settings)
     }
@@ -258,14 +289,51 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func deactivateFromEscape() {
+        guard engine.triggerHeld || triggerGate.padActive else {
+            setCursorFrozen(false)
+            return
+        }
+        triggerGate.forceDeactivate()
+        let output = engine.setTriggerHeld(false)
+        log(.trigger, "Pad cancelled with Escape")
+        apply(output)
+    }
+
+    private func releaseCursorAndPad() {
+        triggerGate.reset()
+        if engine.triggerHeld {
+            _ = engine.setTriggerHeld(false)
+        }
+        suppressPointer = false
+        setCursorFrozen(false)
+        hudController.update(.hidden, position: settings.hudPosition, opacity: settings.hudOpacity, scale: settings.hudScale)
+    }
+
+    private func setCursorFrozen(_ frozen: Bool) {
+        freezeCursor = frozen && !settings.paused
+        if freezeCursor {
+            CursorFreeze.freeze()
+        } else {
+            CursorFreeze.restore()
+        }
+    }
+
     private func handle(frame: TrackpadFrame) {
         let output = engine.handleFrame(frame)
         apply(output)
     }
 
     private func apply(_ output: PadEngineOutput) {
-        suppressPointer = output.suppressPointer && !settings.paused
-        if output.hapticTick {
+        let padActive = engine.triggerHeld && !settings.paused
+        setCursorFrozen(padActive && settings.freezeCursorWhileActive)
+        suppressPointer = !settings.paused && (output.suppressPointer || (padActive && settings.freezeCursorWhileActive))
+        var hudState = output.hud
+        let fired = output.actions.contains { $0 != .none }
+        if fired {
+            hudState.confirmationFlash = true
+            Haptics.confirm()
+        } else if output.hapticTick {
             Haptics.tick()
         }
         for action in output.actions {
@@ -274,8 +342,20 @@ final class AppModel: ObservableObject {
                 log(.action, action.displayName)
             }
         }
-        hud = output.hud
-        hudController.update(output.hud, position: settings.hudPosition, opacity: settings.hudOpacity, scale: settings.hudScale)
+        hud = hudState
+        hudController.update(hudState, position: settings.hudPosition, opacity: settings.hudOpacity, scale: settings.hudScale)
+        if fired {
+            confirmationClearWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                var cleared = self.hud
+                cleared.confirmationFlash = false
+                self.hud = cleared
+                self.hudController.update(cleared, position: self.settings.hudPosition, opacity: self.settings.hudOpacity, scale: self.settings.hudScale)
+            }
+            confirmationClearWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+        }
     }
 
     private func log(_ kind: ActivityLogEntry.Kind, _ message: String) {

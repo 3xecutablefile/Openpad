@@ -3,23 +3,29 @@ import CoreGraphics
 import Foundation
 import OpenPadCore
 
-/// Session-level event tap that watches the trigger modifier and, while a
-/// single finger owns an enabled zone, swallows pointer motion and clicks.
+/// Session-level event tap that watches the trigger modifier and, while the pad
+/// is active, can freeze the pointer and swallow clicks, drags, and scrolls.
 final class EventTapController {
     var onModifierFlags: ((UInt64) -> Void)?
+    var onEscape: (() -> Void)?
     var shouldSuppressPointer: () -> Bool = { false }
+    var shouldFreezeCursor: () -> Bool = { false }
+    var isPadActive: () -> Bool = { false }
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    private var terminateObserver: NSObjectProtocol?
 
     func start() {
         startMonitors()
         startTap()
+        observeTermination()
     }
 
     func stop() {
+        CursorFreeze.restore()
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
@@ -36,6 +42,29 @@ final class EventTapController {
         }
         globalMonitor = nil
         localMonitor = nil
+        if let terminateObserver {
+            NotificationCenter.default.removeObserver(terminateObserver)
+        }
+        terminateObserver = nil
+        if EventTapController.shared === self {
+            EventTapController.shared = nil
+        }
+    }
+
+    deinit {
+        CursorFreeze.restore()
+        stop()
+    }
+
+    private func observeTermination() {
+        if terminateObserver != nil { return }
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            CursorFreeze.restore()
+        }
     }
 
     private func startMonitors() {
@@ -52,20 +81,7 @@ final class EventTapController {
 
     private func startTap() {
         EventTapController.shared = self
-        let eventTypes: [CGEventType] = [
-            .mouseMoved,
-            .leftMouseDown,
-            .leftMouseUp,
-            .leftMouseDragged,
-            .rightMouseDown,
-            .rightMouseUp,
-            .flagsChanged,
-            .tapDisabledByTimeout,
-            .tapDisabledByUserInput,
-        ]
-        let mask: CGEventMask = eventTypes.reduce(0) { partial, type in
-            partial | (CGEventMask(1) << type.rawValue)
-        }
+        let mask = EventTapController.makeEventMask()
 
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -85,15 +101,56 @@ final class EventTapController {
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
+    /// Built from explicit `UInt64` bits so newer Swift compilers do not time out
+    /// type-checking a long chain of `CGEventMask` shifts.
+    private static func makeEventMask() -> CGEventMask {
+        let mouseMoved: UInt64 = UInt64(1) << CGEventType.mouseMoved.rawValue
+        let leftMouseDown: UInt64 = UInt64(1) << CGEventType.leftMouseDown.rawValue
+        let leftMouseUp: UInt64 = UInt64(1) << CGEventType.leftMouseUp.rawValue
+        let rightMouseDown: UInt64 = UInt64(1) << CGEventType.rightMouseDown.rawValue
+        let rightMouseUp: UInt64 = UInt64(1) << CGEventType.rightMouseUp.rawValue
+        let otherMouseDown: UInt64 = UInt64(1) << CGEventType.otherMouseDown.rawValue
+        let otherMouseUp: UInt64 = UInt64(1) << CGEventType.otherMouseUp.rawValue
+        let leftMouseDragged: UInt64 = UInt64(1) << CGEventType.leftMouseDragged.rawValue
+        let rightMouseDragged: UInt64 = UInt64(1) << CGEventType.rightMouseDragged.rawValue
+        let otherMouseDragged: UInt64 = UInt64(1) << CGEventType.otherMouseDragged.rawValue
+        let scrollWheel: UInt64 = UInt64(1) << CGEventType.scrollWheel.rawValue
+        let flagsChanged: UInt64 = UInt64(1) << CGEventType.flagsChanged.rawValue
+        let keyDown: UInt64 = UInt64(1) << CGEventType.keyDown.rawValue
+        let tapDisabledByTimeout: UInt64 = UInt64(1) << CGEventType.tapDisabledByTimeout.rawValue
+        let tapDisabledByUserInput: UInt64 = UInt64(1) << CGEventType.tapDisabledByUserInput.rawValue
+        let mask = mouseMoved
+            | leftMouseDown
+            | leftMouseUp
+            | rightMouseDown
+            | rightMouseUp
+            | otherMouseDown
+            | otherMouseUp
+            | leftMouseDragged
+            | rightMouseDragged
+            | otherMouseDragged
+            | scrollWheel
+            | flagsChanged
+            | keyDown
+            | tapDisabledByTimeout
+            | tapDisabledByUserInput
+        return CGEventMask(mask)
+    }
+
     private static weak var shared: EventTapController?
 
     private static let callback: CGEventTapCallBack = { _, type, event, _ in
         guard let controller = EventTapController.shared else {
+            CursorFreeze.restore()
             return Unmanaged.passUnretained(event)
         }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            CursorFreeze.restore()
             if let tap = controller.tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            if controller.shouldFreezeCursor() {
+                CursorFreeze.freeze()
             }
             return Unmanaged.passUnretained(event)
         }
@@ -101,7 +158,22 @@ final class EventTapController {
             controller.onModifierFlags?(event.flags.rawValue)
             return Unmanaged.passUnretained(event)
         }
-        if controller.shouldSuppressPointer() {
+        if type == .keyDown {
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            if keyCode == 53, controller.isPadActive() {
+                DispatchQueue.main.async {
+                    controller.onEscape?()
+                }
+                return nil
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        let freeze = controller.shouldFreezeCursor()
+        let suppress = freeze || controller.shouldSuppressPointer()
+        if suppress, EventTapController.isPointerEvent(type) {
+            if freeze {
+                return nil
+            }
             switch type {
             case .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp:
                 return nil
@@ -110,5 +182,24 @@ final class EventTapController {
             }
         }
         return Unmanaged.passUnretained(event)
+    }
+
+    private static func isPointerEvent(_ type: CGEventType) -> Bool {
+        switch type {
+        case .mouseMoved,
+             .leftMouseDown,
+             .leftMouseUp,
+             .rightMouseDown,
+             .rightMouseUp,
+             .otherMouseDown,
+             .otherMouseUp,
+             .leftMouseDragged,
+             .rightMouseDragged,
+             .otherMouseDragged,
+             .scrollWheel:
+            return true
+        default:
+            return false
+        }
     }
 }

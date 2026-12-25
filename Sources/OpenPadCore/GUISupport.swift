@@ -77,6 +77,7 @@ public struct TriggerGate: Sendable {
     public var mode: TriggerMode
     public private(set) var padActive = false
     private var modifierWasHeld = false
+    private var suppressUntilRelease = false
 
     public init(mode: TriggerMode = .hold) {
         self.mode = mode
@@ -84,6 +85,14 @@ public struct TriggerGate: Sendable {
 
     @discardableResult
     public mutating func update(modifierHeld: Bool) -> Bool {
+        if suppressUntilRelease {
+            if !modifierHeld {
+                suppressUntilRelease = false
+            }
+            padActive = false
+            modifierWasHeld = modifierHeld
+            return false
+        }
         switch mode {
         case .hold:
             padActive = modifierHeld
@@ -96,9 +105,16 @@ public struct TriggerGate: Sendable {
         return padActive
     }
 
+    /// Immediately turns the pad off. Hold mode stays off until the trigger key is released.
+    public mutating func forceDeactivate() {
+        padActive = false
+        suppressUntilRelease = true
+    }
+
     public mutating func reset() {
         padActive = false
         modifierWasHeld = false
+        suppressUntilRelease = false
     }
 }
 

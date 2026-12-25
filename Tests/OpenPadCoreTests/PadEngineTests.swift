@@ -95,6 +95,27 @@ final class PadEngineTests: XCTestCase {
         XCTAssertEqual(engine.currentLayout.name, "Everyday")
     }
 
+    func testEnteringAZoneEmitsHapticTick() {
+        let engine = PadEngine()
+        _ = engine.setTriggerHeld(true)
+        let output = engine.handleFrame(frame(x: 0.97, y: 0.40))
+        XCTAssertTrue(output.hapticTick)
+        XCTAssertEqual(output.hud.activeZone, .rightEdge)
+        XCTAssertEqual(output.hud.finger, PadPoint(x: 0.97, y: 0.40))
+    }
+
+    func testTopButtonHoverShowsActionBeforeLift() {
+        let engine = PadEngine()
+        _ = engine.setTriggerHeld(true)
+        let hovered = engine.handleFrame(frame(x: 0.50, y: 0.95))
+        XCTAssertEqual(hovered.hud.hoveredButton, "Play/Pause")
+        XCTAssertEqual(hovered.hud.hoveredAction, "Play/Pause")
+        XCTAssertTrue(hovered.actions.isEmpty)
+        let lifted = engine.handleFrame(TrackpadFrame(touches: []))
+        XCTAssertEqual(lifted.actions, [.playPause])
+        XCTAssertTrue(lifted.hud.confirmationFlash)
+    }
+
     func testPausedEngineIgnoresTouches() {
         let engine = PadEngine()
         engine.setPaused(true)

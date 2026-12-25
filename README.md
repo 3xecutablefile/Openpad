@@ -96,7 +96,7 @@ OpenPad launches a native macOS window (~960×640) with a sidebar for everything
 - **Zones & Actions** — edit, reorder, duplicate, and disable buttons; record shortcuts; pick apps, URLs, system actions, or shell commands; choose SF Symbols and tints.
 - **Presets** — starter profiles, the full layout catalog, and custom presets.
 - **Shapes / Layouts & Apps** — the existing shape trainer and per-app layout rules.
-- **Trigger & Appearance** — hold vs toggle, zone metrics, haptics, HUD, Launch at Login, Dock vs menu-bar-only.
+- **Trigger & Appearance** — hold vs toggle, freeze cursor while active, zone metrics, haptics, HUD, Launch at Login, Dock vs menu-bar-only.
 - **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, version, and memory.
 
 Click the Dock icon or choose **Open OpenPad…** in the menu bar to reopen the window.
@@ -107,13 +107,16 @@ Click the Dock icon or choose **Open OpenPad…** in the menu bar to reopen the 
 2. Slide the left edge for brightness and the right edge for volume.
 3. Tap a top-edge button, or slide across the row and lift.
 4. Draw a circle, check, Z, or upward swipe in the middle.
-5. Release the key.
+5. Release the key, or press Escape to cancel immediately.
+
+While the pad is active, **Freeze Cursor While Active** (on by default) keeps the pointer still and ignores clicks so nothing behind OpenPad is pressed. The HUD shows a live finger dot, the hovered zone or button, and the action that will fire when you lift.
 
 Other trigger keys: Left Option, Right/Left Command, Control, Left/Right Control, Fn/Globe, Left/Right Shift.
 
 ## More features
 
-- **HUD.** Click-through overlay: Minimal Indicator, Full Pad Overlay, or Off. Bottom center or near the cursor.
+- **HUD.** Click-through overlay: Minimal Indicator, Full Pad Overlay, or Off. Bottom center or near the cursor. The overlay never takes focus, shows a glowing finger-position dot, and highlights the hovered zone or button before you fire it.
+- **Freeze Cursor While Active.** Keeps the pointer frozen for the whole time the pad is on. Turn it off in Trigger & Appearance if you want the older zone-only pointer lock.
 - **Shape trainer.** Draw a stroke three times, get a warning if it is too close to an existing shape, then bind an action. Recognition uses a strict confidence threshold.
 - **Actions.** Media, screen, system, editing, tabs/windows, open app/file/folder/URL, keyboard shortcuts, typed snippets, and Apple Shortcuts.
 - **Haptics.** `NSHapticFeedbackManager` alignment ticks on slider steps.

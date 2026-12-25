@@ -39,6 +39,7 @@ struct GeneralSettingsView: View {
                 .foregroundStyle(.secondary)
             Toggle("Launch at login", isOn: launchBinding)
             Toggle("Haptic ticks", isOn: hapticsBinding)
+            Toggle("Freeze Cursor While Active", isOn: freezeCursorBinding)
             Picker("HUD", selection: hudModeBinding) {
                 ForEach(HUDMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
@@ -65,6 +66,9 @@ struct GeneralSettingsView: View {
     }
     private var hapticsBinding: Binding<Bool> {
         Binding(get: { model.settings.hapticsEnabled }, set: { value in model.updateSettings { $0.hapticsEnabled = value } })
+    }
+    private var freezeCursorBinding: Binding<Bool> {
+        Binding(get: { model.settings.freezeCursorWhileActive }, set: { value in model.updateSettings { $0.freezeCursorWhileActive = value } })
     }
     private var hudModeBinding: Binding<HUDMode> {
         Binding(get: { model.settings.hudMode }, set: { value in model.updateSettings { $0.hudMode = value } })

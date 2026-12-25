@@ -68,12 +68,29 @@ public struct ZoneEnablement: Hashable, Codable, Sendable {
 }
 
 public enum ZoneHitTester {
+    public static let defaultHysteresis: Double = 0.028
+
     /// Classify a normalized point. Top and bottom bars win over the side edges
     /// so the corners belong to the horizontal strips.
     public static func zone(
         at point: PadPoint,
         metrics: ZoneMetrics = ZoneMetrics(),
-        enabled: ZoneEnablement = ZoneEnablement()
+        enabled: ZoneEnablement = ZoneEnablement(),
+        previous: PadZone = .none,
+        hysteresis: Double = 0
+    ) -> PadZone {
+        let raw = classify(point, metrics: metrics, enabled: enabled)
+        guard hysteresis > 0, previous != .none, previous != raw else { return raw }
+        if contains(point, zone: previous, metrics: metrics, enabled: enabled, expansion: hysteresis) {
+            return previous
+        }
+        return raw
+    }
+
+    private static func classify(
+        _ point: PadPoint,
+        metrics: ZoneMetrics,
+        enabled: ZoneEnablement
     ) -> PadZone {
         let x = GeometryMath.clamp(point.x)
         let y = GeometryMath.clamp(point.y)
@@ -98,5 +115,39 @@ public enum ZoneHitTester {
             return enabled.rightEdge ? .rightEdge : .none
         }
         return enabled.middleDraw ? .middleDraw : .none
+    }
+
+    private static func contains(
+        _ point: PadPoint,
+        zone: PadZone,
+        metrics: ZoneMetrics,
+        enabled: ZoneEnablement,
+        expansion: Double
+    ) -> Bool {
+        guard enabled.isEnabled(zone) else { return false }
+        let x = GeometryMath.clamp(point.x)
+        let y = GeometryMath.clamp(point.y)
+        let edge = metrics.edgeWidth + expansion
+        let top = metrics.topHeight + expansion
+        let bottom = metrics.bottomHeight + expansion
+
+        switch zone {
+        case .topButtons:
+            return y >= 1 - top
+        case .bottomEdge:
+            return y <= bottom
+        case .leftEdge:
+            return x <= edge && y < 1 - metrics.topHeight + expansion && y > metrics.bottomHeight - expansion
+        case .rightEdge:
+            return x >= 1 - edge && y < 1 - metrics.topHeight + expansion && y > metrics.bottomHeight - expansion
+        case .middleDraw:
+            let inTop = y >= 1 - metrics.topHeight + expansion
+            let inBottom = enabled.bottomEdge ? y <= metrics.bottomHeight - expansion : false
+            let inLeft = x <= metrics.edgeWidth - expansion
+            let inRight = x >= 1 - metrics.edgeWidth + expansion
+            return !inTop && !inBottom && !inLeft && !inRight
+        case .none:
+            return false
+        }
     }
 }

@@ -15,7 +15,7 @@ struct OverviewView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("OpenPad")
                             .font(.largeTitle.weight(.semibold))
-                        Text(model.settings.paused ? "Paused — trackpad behaves normally." : "Enabled — hold \(model.settings.triggerKey.displayName) to use the pad.")
+                        Text(model.settings.paused ? "Paused — trackpad behaves normally." : "Enabled — hold \(model.settings.triggerKey.displayName) to use the pad. The pointer stays put while the pad is active.")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()

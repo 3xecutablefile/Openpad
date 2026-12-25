@@ -128,18 +128,20 @@ public struct AppSettings: Hashable, Codable, Sendable {
     public var hudOpacity: Double
     public var hudScale: Double
     public var customPresets: [CustomPreset]
+    public var freezeCursorWhileActive: Bool
 
     private enum CodingKeys: String, CodingKey {
         case triggerKey, launchAtLogin, hapticsEnabled, hudMode, hudPosition, paused
         case recognitionThreshold, defaultLayoutID, layouts, appRules, globalShapes
         case triggerMode, closeWindowBehavior, hudOpacity, hudScale, customPresets
+        case freezeCursorWhileActive
     }
 
     public init(
         triggerKey: ModifierKey = .rightOption,
         launchAtLogin: Bool = false,
         hapticsEnabled: Bool = true,
-        hudMode: HUDMode = .minimal,
+        hudMode: HUDMode = .fullPad,
         hudPosition: HUDPosition = .bottomCenter,
         paused: Bool = false,
         recognitionThreshold: Double = ShapeLibrary.defaultThreshold,
@@ -151,7 +153,8 @@ public struct AppSettings: Hashable, Codable, Sendable {
         closeWindowBehavior: CloseWindowBehavior = .keepInDock,
         hudOpacity: Double = 1,
         hudScale: Double = 1,
-        customPresets: [CustomPreset] = []
+        customPresets: [CustomPreset] = [],
+        freezeCursorWhileActive: Bool = true
     ) {
         self.triggerKey = triggerKey
         self.launchAtLogin = launchAtLogin
@@ -169,6 +172,7 @@ public struct AppSettings: Hashable, Codable, Sendable {
         self.hudOpacity = min(max(hudOpacity, 0.2), 1)
         self.hudScale = min(max(hudScale, 0.7), 1.6)
         self.customPresets = customPresets
+        self.freezeCursorWhileActive = freezeCursorWhileActive
     }
 
     public init(from decoder: Decoder) throws {
@@ -189,6 +193,7 @@ public struct AppSettings: Hashable, Codable, Sendable {
         hudOpacity = min(max(try container.decodeIfPresent(Double.self, forKey: .hudOpacity) ?? 1, 0.2), 1)
         hudScale = min(max(try container.decodeIfPresent(Double.self, forKey: .hudScale) ?? 1, 0.7), 1.6)
         customPresets = try container.decodeIfPresent([CustomPreset].self, forKey: .customPresets) ?? []
+        freezeCursorWhileActive = try container.decodeIfPresent(Bool.self, forKey: .freezeCursorWhileActive) ?? true
     }
 
     public func layout(forBundleIdentifier bundleIdentifier: String?) -> PadLayout {

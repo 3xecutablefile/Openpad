@@ -37,4 +37,33 @@ final class ZoneHitTesterTests: XCTestCase {
         let enabled = ZoneEnablement(middleDraw: false)
         XCTAssertEqual(ZoneHitTester.zone(at: PadPoint(x: 0.5, y: 0.5), enabled: enabled), .none)
     }
+
+    func testHysteresisKeepsPreviousZoneNearTheBorder() {
+        let metrics = ZoneMetrics()
+        let justInsideMiddle = PadPoint(x: metrics.edgeWidth + 0.01, y: 0.5)
+        XCTAssertEqual(ZoneHitTester.zone(at: justInsideMiddle, metrics: metrics), .middleDraw)
+        XCTAssertEqual(
+            ZoneHitTester.zone(
+                at: justInsideMiddle,
+                metrics: metrics,
+                previous: .leftEdge,
+                hysteresis: ZoneHitTester.defaultHysteresis
+            ),
+            .leftEdge
+        )
+    }
+
+    func testHysteresisReleasesAfterLeavingTheBand() {
+        let metrics = ZoneMetrics()
+        let deepMiddle = PadPoint(x: 0.5, y: 0.5)
+        XCTAssertEqual(
+            ZoneHitTester.zone(
+                at: deepMiddle,
+                metrics: metrics,
+                previous: .leftEdge,
+                hysteresis: ZoneHitTester.defaultHysteresis
+            ),
+            .middleDraw
+        )
+    }
 }

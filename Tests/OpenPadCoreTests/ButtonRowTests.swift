@@ -25,4 +25,21 @@ final class ButtonRowTests: XCTestCase {
         XCTAssertEqual(ButtonRow.button(atX: 0.50, buttons: buttons)?.label, "B")
         XCTAssertEqual(ButtonRow.button(atX: 0.90, buttons: buttons)?.label, "C")
     }
+
+    func testButtonHysteresisAvoidsFlickerAtTheBoundary() {
+        let buttons = [
+            PadButton(label: "A", action: .none),
+            PadButton(label: "B", action: .none),
+            PadButton(label: "C", action: .none)
+        ]
+        XCTAssertEqual(ButtonRow.buttonIndex(atX: 0.34, buttons: buttons), 1)
+        XCTAssertEqual(
+            ButtonRow.buttonIndex(atX: 0.34, buttons: buttons, previous: 0, hysteresis: ButtonRow.defaultHysteresis),
+            0
+        )
+        XCTAssertEqual(
+            ButtonRow.buttonIndex(atX: 0.50, buttons: buttons, previous: 0, hysteresis: ButtonRow.defaultHysteresis),
+            1
+        )
+    }
 }

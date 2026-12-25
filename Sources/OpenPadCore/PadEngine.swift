@@ -33,6 +33,8 @@ public final class PadEngine: @unchecked Sendable {
     private var hoveredButtonIndex: Int?
     private var capturedFingerID: Int?
     private var lastHUD = HUDState.hidden
+    private var lastSettledZone: PadZone = .none
+    private var lastSettledButtonIndex: Int?
 
     public init(settings: AppSettings = PresetCatalog.factorySettings()) {
         self.settings = settings
@@ -61,6 +63,8 @@ public final class PadEngine: @unchecked Sendable {
     public func setTriggerHeld(_ held: Bool) -> PadEngineOutput {
         triggerHeld = held
         if !held {
+            lastSettledZone = .none
+            lastSettledButtonIndex = nil
             let output = finishGestureIfNeeded()
             lastOutput = output
             return output
@@ -81,7 +85,7 @@ public final class PadEngine: @unchecked Sendable {
         let touching = frame.touching.filter { $0.size >= 0.08 }
         if touching.count >= 2 {
             resetGesture()
-            let output = PadEngineOutput(suppressPointer: false, hud: hudForIdle(subtitle: "Multi-finger gesture"))
+            let output = PadEngineOutput(suppressPointer: false, hud: hudForIdle(subtitle: "Lift extra fingers to use the pad"))
             lastOutput = output
             return output
         }
@@ -108,39 +112,62 @@ public final class PadEngine: @unchecked Sendable {
 
     private func beginGesture(with finger: TrackpadTouch) -> PadEngineOutput {
         let layout = currentLayout
-        let zone = ZoneHitTester.zone(at: finger.point, metrics: layout.metrics, enabled: layout.zones)
+        let point = finger.point
+        let zone = ZoneHitTester.zone(
+            at: point,
+            metrics: layout.metrics,
+            enabled: layout.zones,
+            previous: lastSettledZone,
+            hysteresis: ZoneHitTester.defaultHysteresis
+        )
+        let zoneChanged = zone != lastSettledZone && zone != .none
         activeZone = zone
-        stroke = [finger.point]
+        lastSettledZone = zone
+        stroke = [point]
         hoveredButtonIndex = nil
 
         switch zone {
         case .leftEdge, .rightEdge, .bottomEdge:
             guard let slot = layout.slider(for: zone), slot.binding != .none else {
                 activeZone = .none
-                return passthroughOutput(finger: finger.point)
+                lastSettledZone = .none
+                return passthroughOutput(finger: point)
             }
             slider = SliderEngine(configuration: slot.configuration)
-            let axis = sliderAxis(for: zone, point: finger.point)
+            let axis = sliderAxis(for: zone, point: point)
             slider.begin(at: axis)
-            return sliderOutput(zone: zone, slot: slot, update: SliderUpdate(steps: 0, level: axis, didTick: false), finger: finger.point)
+            var output = sliderOutput(zone: zone, slot: slot, update: SliderUpdate(steps: 0, level: axis, didTick: false), finger: point)
+            output.hapticTick = zoneChanged && settings.hapticsEnabled
+            return output
         case .topButtons:
-            hoveredButtonIndex = ButtonRow.buttonIndex(atX: finger.x, buttons: layout.buttons)
-            return buttonOutput(layout: layout, finger: finger.point, fire: false)
+            hoveredButtonIndex = ButtonRow.buttonIndex(
+                atX: point.x,
+                buttons: layout.buttons,
+                previous: lastSettledButtonIndex,
+                hysteresis: ButtonRow.defaultHysteresis
+            )
+            lastSettledButtonIndex = hoveredButtonIndex
+            var output = buttonOutput(layout: layout, finger: point, fire: false)
+            output.hapticTick = (zoneChanged || hoveredButtonIndex != nil) && settings.hapticsEnabled
+            return output
         case .middleDraw:
-            return drawOutput(layout: layout, finger: finger.point, matched: nil)
+            var output = drawOutput(layout: layout, finger: point, matched: nil)
+            output.hapticTick = zoneChanged && settings.hapticsEnabled
+            return output
         case .none:
-            return passthroughOutput(finger: finger.point)
+            return passthroughOutput(finger: point)
         }
     }
 
     private func continueGesture(with finger: TrackpadTouch) -> PadEngineOutput {
         let layout = currentLayout
+        let point = finger.point
         switch activeZone {
         case .leftEdge, .rightEdge, .bottomEdge:
             guard let slot = layout.slider(for: activeZone) else {
-                return passthroughOutput(finger: finger.point)
+                return passthroughOutput(finger: point)
             }
-            let axis = sliderAxis(for: activeZone, point: finger.point)
+            let axis = sliderAxis(for: activeZone, point: point)
             let update = slider.update(position: axis)
             var actions: [PadAction] = []
             if update.steps != 0 {
@@ -152,22 +179,34 @@ public final class PadEngine: @unchecked Sendable {
                     }
                 }
             }
-            var output = sliderOutput(zone: activeZone, slot: slot, update: update, finger: finger.point)
+            var output = sliderOutput(zone: activeZone, slot: slot, update: update, finger: point)
             output.actions = actions
             return output
         case .topButtons:
-            hoveredButtonIndex = ButtonRow.buttonIndex(atX: finger.x, buttons: layout.buttons)
-            if finger.y < 1 - layout.metrics.topHeight - 0.04 {
+            let previousButton = hoveredButtonIndex
+            if point.y < 1 - layout.metrics.topHeight - 0.04 {
                 hoveredButtonIndex = nil
+            } else {
+                hoveredButtonIndex = ButtonRow.buttonIndex(
+                    atX: point.x,
+                    buttons: layout.buttons,
+                    previous: hoveredButtonIndex ?? lastSettledButtonIndex,
+                    hysteresis: ButtonRow.defaultHysteresis
+                )
             }
-            return buttonOutput(layout: layout, finger: finger.point, fire: false)
+            lastSettledButtonIndex = hoveredButtonIndex
+            var output = buttonOutput(layout: layout, finger: point, fire: false)
+            if hoveredButtonIndex != previousButton, hoveredButtonIndex != nil {
+                output.hapticTick = settings.hapticsEnabled
+            }
+            return output
         case .middleDraw:
-            if stroke.last?.distance(to: finger.point) ?? 1 > 0.004 {
-                stroke.append(finger.point)
+            if stroke.last?.distance(to: point) ?? 1 > 0.004 {
+                stroke.append(point)
             }
-            return drawOutput(layout: layout, finger: finger.point, matched: nil)
+            return drawOutput(layout: layout, finger: point, matched: nil)
         case .none:
-            return passthroughOutput(finger: finger.point)
+            return passthroughOutput(finger: point)
         }
     }
 
@@ -182,6 +221,10 @@ public final class PadEngine: @unchecked Sendable {
                 hud.title = button.label
                 hud.subtitle = button.isEnabled ? button.action.displayName : "Disabled"
                 hud.hoveredButton = button.label
+                hud.hoveredAction = button.isEnabled ? button.action.displayName : "Disabled"
+                hud.hoveredSymbol = button.symbolName
+                hud.hoveredButtonIndex = index
+                hud.confirmationFlash = button.isEnabled && button.action != .none
                 let actions: [PadAction] = button.isEnabled ? [button.action] : []
                 return PadEngineOutput(suppressPointer: false, hapticTick: button.isEnabled && settings.hapticsEnabled, actions: actions, hud: hud)
             }
@@ -194,6 +237,8 @@ public final class PadEngine: @unchecked Sendable {
                 hud.subtitle = match.shape.action.displayName
                 hud.stroke = stroke
                 hud.matchedShape = match.shape.name
+                hud.hoveredAction = match.shape.action.displayName
+                hud.confirmationFlash = match.shape.action != .none
                 return PadEngineOutput(
                     suppressPointer: false,
                     hapticTick: settings.hapticsEnabled,
@@ -228,7 +273,8 @@ public final class PadEngine: @unchecked Sendable {
             sliderLevel: slot.binding.isContinuousLevel ? update.level : nil,
             finger: finger,
             activeZone: zone,
-            layout: currentLayout
+            layout: currentLayout,
+            hoveredAction: slot.binding.displayName
         )
         if settings.hudMode == .off { hud.isVisible = false }
         return PadEngineOutput(
@@ -239,21 +285,20 @@ public final class PadEngine: @unchecked Sendable {
     }
 
     private func buttonOutput(layout: PadLayout, finger: PadPoint, fire: Bool) -> PadEngineOutput {
-        let label: String
-        if let index = hoveredButtonIndex, layout.buttons.indices.contains(index) {
-            label = layout.buttons[index].label
-        } else {
-            label = "Buttons"
-        }
+        let hovered = hoveredButtonIndex.flatMap { layout.buttons.indices.contains($0) ? layout.buttons[$0] : nil }
+        let label = hovered?.label ?? "Buttons"
         var hud = HUDState(
             isVisible: settings.hudMode != .off,
             mode: settings.hudMode,
             title: label,
-            subtitle: layout.name,
-            hoveredButton: hoveredButtonIndex.flatMap { layout.buttons.indices.contains($0) ? layout.buttons[$0].label : nil },
+            subtitle: hovered.map { $0.isEnabled ? $0.action.displayName : "Disabled" } ?? layout.name,
+            hoveredButton: hovered?.label,
             finger: finger,
             activeZone: .topButtons,
-            layout: layout
+            layout: layout,
+            hoveredAction: hovered.map { $0.isEnabled ? $0.action.displayName : "Disabled" },
+            hoveredSymbol: hovered?.symbolName,
+            hoveredButtonIndex: hoveredButtonIndex
         )
         if settings.hudMode == .off { hud.isVisible = false }
         let action: [PadAction]
@@ -275,7 +320,8 @@ public final class PadEngine: @unchecked Sendable {
             matchedShape: matched,
             finger: finger,
             activeZone: .middleDraw,
-            layout: layout
+            layout: layout,
+            hoveredAction: matched ?? "Draw a shape, then lift"
         )
         if settings.hudMode == .off { hud.isVisible = false }
         return PadEngineOutput(suppressPointer: true, hud: hud)
@@ -285,6 +331,7 @@ public final class PadEngine: @unchecked Sendable {
         var hud = hudForIdle()
         hud.finger = finger
         hud.activeZone = .none
+        hud.hoveredAction = "This zone is off — lift and try another"
         return PadEngineOutput(suppressPointer: false, hud: hud)
     }
 
@@ -294,9 +341,17 @@ public final class PadEngine: @unchecked Sendable {
             isVisible: true,
             mode: settings.hudMode,
             title: currentLayout.name,
-            subtitle: subtitle.isEmpty ? "Hold \(settings.triggerKey.displayName)" : subtitle,
-            layout: currentLayout
+            subtitle: subtitle.isEmpty ? idleHint : subtitle,
+            layout: currentLayout,
+            hoveredAction: subtitle.isEmpty ? idleHint : subtitle
         )
+    }
+
+    private var idleHint: String {
+        if settings.triggerMode == .toggle {
+            return "Pad on — slide, tap, or draw. Esc to exit."
+        }
+        return "Hold \(settings.triggerKey.displayName) · slide, tap, or draw"
     }
 
     private func resetGesture() {

@@ -14,7 +14,6 @@ final class HUDController {
         }
         ensurePanel()
         model.state = state
-        hosting?.rootView = HUDRootView(model: model)
         panel?.alphaValue = CGFloat(min(max(opacity, 0.2), 1))
         positionPanel(position, scale: scale)
         panel?.orderFrontRegardless()
@@ -48,7 +47,7 @@ final class HUDController {
     private func positionPanel(_ position: HUDPosition, scale: Double = 1) {
         guard let panel else { return }
         let clamped = min(max(scale, 0.7), 1.6)
-        let base: NSSize = model.state.mode == .fullPad ? NSSize(width: 360, height: 240) : NSSize(width: 260, height: 120)
+        let base: NSSize = model.state.mode == .fullPad ? NSSize(width: 380, height: 268) : NSSize(width: 300, height: 196)
         let size = NSSize(width: base.width * clamped, height: base.height * clamped)
         panel.setContentSize(size)
         switch position {
@@ -76,15 +75,27 @@ struct HUDRootView: View {
     @ObservedObject var model: HUDViewModel
 
     var body: some View {
-        Group {
-            if model.state.mode == .fullPad {
-                FullPadHUD(state: model.state)
-            } else {
-                MinimalHUD(state: model.state)
+        ZStack {
+            Group {
+                if model.state.mode == .fullPad {
+                    FullPadHUD(state: model.state)
+                } else {
+                    MinimalHUD(state: model.state)
+                }
+            }
+            .padding(14)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+            if model.state.confirmationFlash {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.28))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 2)
+                    )
+                    .allowsHitTesting(false)
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -93,26 +104,15 @@ private struct MinimalHUD: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(state.title.isEmpty ? "OpenPad" : state.title)
-                .font(.headline)
-            if !state.subtitle.isEmpty {
-                Text(state.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            HoveredActionBanner(state: state)
+            PadCanvas(state: state)
+                .frame(height: 92)
             if let level = state.sliderLevel {
                 ProgressView(value: level)
             }
-            if let button = state.hoveredButton {
-                Text(button)
-                    .font(.title3.weight(.semibold))
-            }
             if !state.stroke.isEmpty {
                 StrokePreview(points: state.stroke)
-                    .frame(height: 54)
-                if let matched = state.matchedShape {
-                    Text(matched).font(.caption.weight(.semibold))
-                }
+                    .frame(height: 36)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -124,14 +124,49 @@ private struct FullPadHUD: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(state.layout?.name ?? "OpenPad")
-                .font(.headline)
+            HoveredActionBanner(state: state)
             PadCanvas(state: state)
-                .frame(height: 170)
-            Text(state.title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .frame(height: 176)
+            if let level = state.sliderLevel {
+                ProgressView(value: level)
+            }
         }
+    }
+}
+
+private struct HoveredActionBanner: View {
+    let state: HUDState
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if let symbol = state.hoveredSymbol, !symbol.isEmpty {
+                Image(systemName: symbol)
+                    .font(.title2)
+                    .frame(width: 28)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(primaryTitle)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(secondaryTitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var primaryTitle: String {
+        if let button = state.hoveredButton, !button.isEmpty { return button }
+        if !state.title.isEmpty { return state.title }
+        return state.layout?.name ?? "OpenPad"
+    }
+
+    private var secondaryTitle: String {
+        if let action = state.hoveredAction, !action.isEmpty { return action }
+        if !state.subtitle.isEmpty { return state.subtitle }
+        return state.activeZone == .none ? "Touch a zone" : state.activeZone.displayName
     }
 }
 
@@ -167,17 +202,25 @@ private struct PadCanvas: View {
                 RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.18))
                 zoneRect(x: 0, y: 0, w: metrics.edgeWidth, h: 1, active: state.activeZone == .leftEdge, in: proxy.size)
                 zoneRect(x: 1 - metrics.edgeWidth, y: 0, w: metrics.edgeWidth, h: 1, active: state.activeZone == .rightEdge, in: proxy.size)
-                zoneRect(x: 0, y: 1 - metrics.topHeight, w: 1, h: metrics.topHeight, active: state.activeZone == .topButtons, in: proxy.size)
+                topButtons(layout: layout, metrics: metrics, in: proxy.size)
                 if layout?.zones.bottomEdge == true {
                     zoneRect(x: 0, y: 0, w: 1, h: metrics.bottomHeight, active: state.activeZone == .bottomEdge, in: proxy.size)
+                }
+                if state.activeZone == .middleDraw {
+                    zoneRect(
+                        x: metrics.edgeWidth,
+                        y: layout?.zones.bottomEdge == true ? metrics.bottomHeight : 0,
+                        w: 1 - metrics.edgeWidth * 2,
+                        h: 1 - metrics.topHeight - (layout?.zones.bottomEdge == true ? metrics.bottomHeight : 0),
+                        active: true,
+                        in: proxy.size
+                    )
                 }
                 if !state.stroke.isEmpty {
                     StrokePreview(points: state.stroke)
                 }
                 if let finger = state.finger {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 12, height: 12)
+                    FingerDot()
                         .position(
                             x: finger.x * proxy.size.width,
                             y: (1 - finger.y) * proxy.size.height
@@ -187,15 +230,65 @@ private struct PadCanvas: View {
         }
     }
 
+    @ViewBuilder
+    private func topButtons(layout: PadLayout?, metrics: ZoneMetrics, in size: CGSize) -> some View {
+        let buttons = layout?.buttons ?? []
+        let widths = ButtonRow.normalizedWidths(for: buttons)
+        let height = CGFloat(metrics.topHeight) * size.height
+        let y = height / 2
+        ZStack {
+            zoneRect(x: 0, y: 1 - metrics.topHeight, w: 1, h: metrics.topHeight, active: state.activeZone == .topButtons, in: size)
+            HStack(spacing: 0) {
+                ForEach(Array(buttons.enumerated()), id: \.element.id) { index, button in
+                    let hovered = state.hoveredButtonIndex == index
+                    VStack(spacing: 2) {
+                        if let symbol = button.symbolName, !symbol.isEmpty {
+                            Image(systemName: symbol)
+                                .font(.caption)
+                        }
+                        Text(button.label)
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    .frame(width: CGFloat(widths.indices.contains(index) ? widths[index] : 0) * size.width, height: height)
+                    .background(hovered ? Color.accentColor.opacity(0.42) : Color.clear)
+                    .opacity(button.isEnabled ? 1 : 0.4)
+                }
+            }
+            .frame(width: size.width, height: height)
+            .position(x: size.width / 2, y: y)
+        }
+    }
+
     private func zoneRect(x: Double, y: Double, w: Double, h: Double, active: Bool, in size: CGSize) -> some View {
-        let fill = active ? Color.accentColor.opacity(0.28) : Color.white.opacity(0.06)
+        let fill = active ? Color.accentColor.opacity(0.32) : Color.white.opacity(0.06)
         let width = CGFloat(w) * size.width
         let height = CGFloat(h) * size.height
         let centerX = CGFloat(x + w / 2) * size.width
         let centerY = CGFloat(1 - (y + h / 2)) * size.height
         return Rectangle()
             .fill(fill)
+            .overlay(
+                Rectangle()
+                    .strokeBorder(active ? Color.accentColor.opacity(0.9) : Color.clear, lineWidth: 1.5)
+            )
             .frame(width: width, height: height)
             .position(x: centerX, y: centerY)
+    }
+}
+
+private struct FingerDot: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.accentColor.opacity(0.28))
+                .frame(width: 26, height: 26)
+                .blur(radius: 1.2)
+            Circle()
+                .fill(Color.white)
+                .frame(width: 12, height: 12)
+                .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
+                .shadow(color: Color.accentColor.opacity(0.9), radius: 6)
+        }
     }
 }

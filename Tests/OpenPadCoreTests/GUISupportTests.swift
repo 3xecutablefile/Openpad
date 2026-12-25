@@ -6,7 +6,7 @@ final class GUISupportTests: XCTestCase {
         let settings = PresetCatalog.factorySettings()
         let data = try LayoutCodec.exportSettings(settings)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        for key in ["triggerMode", "closeWindowBehavior", "hudOpacity", "hudScale", "customPresets"] {
+        for key in ["triggerMode", "closeWindowBehavior", "hudOpacity", "hudScale", "customPresets", "freezeCursorWhileActive"] {
             object.removeValue(forKey: key)
         }
         if var layouts = object["layouts"] as? [[String: Any]] {
@@ -30,6 +30,7 @@ final class GUISupportTests: XCTestCase {
         XCTAssertEqual(decoded.hudOpacity, 1, accuracy: 0.001)
         XCTAssertEqual(decoded.hudScale, 1, accuracy: 0.001)
         XCTAssertTrue(decoded.customPresets.isEmpty)
+        XCTAssertTrue(decoded.freezeCursorWhileActive)
         XCTAssertEqual(decoded.layouts.first?.buttons.first?.isEnabled, true)
         XCTAssertNil(decoded.layouts.first?.buttons.first?.symbolName)
     }
@@ -52,6 +53,7 @@ final class GUISupportTests: XCTestCase {
         settings.closeWindowBehavior = .menuBarOnly
         settings.hudOpacity = 0.7
         settings.hudScale = 1.2
+        settings.freezeCursorWhileActive = false
         settings.layouts[0].buttons[0].symbolName = "backward.fill"
         settings.layouts[0].buttons[0].tintHex = "#FF5500"
         settings.layouts[0].buttons[0].isEnabled = false
@@ -64,6 +66,7 @@ final class GUISupportTests: XCTestCase {
         XCTAssertEqual(decoded.closeWindowBehavior, .menuBarOnly)
         XCTAssertEqual(decoded.hudOpacity, 0.7, accuracy: 0.001)
         XCTAssertEqual(decoded.hudScale, 1.2, accuracy: 0.001)
+        XCTAssertFalse(decoded.freezeCursorWhileActive)
         XCTAssertEqual(decoded.layouts[0].buttons[0].symbolName, "backward.fill")
         XCTAssertEqual(decoded.layouts[0].buttons[0].tintHex, "#FF5500")
         XCTAssertFalse(decoded.layouts[0].buttons[0].isEnabled)
@@ -105,6 +108,21 @@ final class GUISupportTests: XCTestCase {
         XCTAssertTrue(gate.padActive)
         XCTAssertFalse(gate.update(modifierHeld: false))
         XCTAssertFalse(gate.padActive)
+    }
+
+    func testFactorySettingsFreezeCursorByDefault() {
+        XCTAssertTrue(PresetCatalog.factorySettings().freezeCursorWhileActive)
+        XCTAssertEqual(PresetCatalog.factorySettings().hudMode, .fullPad)
+    }
+
+    func testTriggerGateForceDeactivateWaitsForRelease() {
+        var gate = TriggerGate(mode: .hold)
+        XCTAssertTrue(gate.update(modifierHeld: true))
+        gate.forceDeactivate()
+        XCTAssertFalse(gate.padActive)
+        XCTAssertFalse(gate.update(modifierHeld: true))
+        XCTAssertFalse(gate.update(modifierHeld: false))
+        XCTAssertTrue(gate.update(modifierHeld: true))
     }
 
     func testTriggerGateToggleFlipsOnPressOnly() {

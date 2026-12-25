@@ -57,14 +57,24 @@ struct TrackpadDiagramView: View {
                 .padding(.top, proxy.size.height * metrics.topHeight + 8)
                 .padding(.bottom, (layout.zones.bottomEdge ? proxy.size.height * metrics.bottomHeight : 12) + 8)
 
+                if let liveHUD, liveHUD.activeZone != .none {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 2)
+                }
                 if let finger = liveHUD?.finger {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 12, height: 12)
-                        .position(
-                            x: finger.x * proxy.size.width,
-                            y: (1 - finger.y) * proxy.size.height
-                        )
+                    ZStack {
+                        Circle()
+                            .fill(Color.accentColor.opacity(0.28))
+                            .frame(width: 24, height: 24)
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: 11, height: 11)
+                            .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
+                    }
+                    .position(
+                        x: finger.x * proxy.size.width,
+                        y: (1 - finger.y) * proxy.size.height
+                    )
                 }
             }
         }

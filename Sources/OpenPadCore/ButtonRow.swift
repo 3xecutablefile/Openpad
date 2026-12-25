@@ -58,7 +58,33 @@ public enum ButtonRow {
         return Array(repeating: 1 / Double(buttons.count), count: buttons.count)
     }
 
-    public static func buttonIndex(atX x: Double, buttons: [PadButton]) -> Int? {
+    public static let defaultHysteresis: Double = 0.018
+
+    public static func buttonIndex(
+        atX x: Double,
+        buttons: [PadButton],
+        previous: Int? = nil,
+        hysteresis: Double = 0
+    ) -> Int? {
+        guard !buttons.isEmpty else { return nil }
+        let raw = classify(atX: x, buttons: buttons)
+        guard hysteresis > 0, let previous, buttons.indices.contains(previous), previous != raw else {
+            return raw
+        }
+        let clamped = GeometryMath.clamp(x)
+        let widths = normalizedWidths(for: buttons)
+        var start = 0.0
+        for index in 0..<previous {
+            start += widths[index]
+        }
+        let end = start + widths[previous]
+        if clamped >= start - hysteresis && clamped <= end + hysteresis {
+            return previous
+        }
+        return raw
+    }
+
+    private static func classify(atX x: Double, buttons: [PadButton]) -> Int? {
         guard !buttons.isEmpty else { return nil }
         let clamped = GeometryMath.clamp(x)
         let widths = normalizedWidths(for: buttons)

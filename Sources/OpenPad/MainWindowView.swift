@@ -25,8 +25,8 @@ struct MainWindowView: View {
 
     private var sidebarSelection: Binding<MainSidebarItem?> {
         Binding(
-            get: { model.selectedSidebar },
-            set: { model.selectedSidebar = $0 }
+            get: { model.selectedSidebar ?? .overview },
+            set: { model.selectedSidebar = $0 ?? .overview }
         )
     }
 
