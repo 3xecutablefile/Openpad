@@ -1,0 +1,484 @@
+use crate::macos::app;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{class, define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+#[allow(unused_imports)]
+use objc2::DefinedClass;
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSTextField,
+    NSView, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use openpad_core::{
+    ActionCatalog, HUDMode, ModifierKey, PadAction, PresetCatalog, SliderBinding,
+    TriggerMode,
+};
+use std::cell::RefCell;
+
+const SECTIONS: [&str; 7] = [
+    "Overview",
+    "Zones & Actions",
+    "Presets",
+    "Shapes",
+    "Layouts & Apps",
+    "Trigger & Appearance",
+    "Backup & Diagnostics",
+];
+
+thread_local! {
+    static WINDOW: RefCell<Option<SettingsWindow>> = const { RefCell::new(None) };
+}
+
+struct SettingsWindow {
+    window: Retained<NSWindow>,
+    content: Retained<NSView>,
+    section: usize,
+}
+
+pub fn is_visible() -> bool {
+    WINDOW.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|ui| ui.window.isVisible())
+            .unwrap_or(false)
+    })
+}
+
+pub fn show() {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    app.activate();
+    WINDOW.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(SettingsWindow::create(mtm));
+        }
+        if let Some(ui) = slot.as_mut() {
+            ui.rebuild();
+            ui.window.makeKeyAndOrderFront(None);
+        }
+    });
+}
+
+pub fn refresh_if_visible() {
+    WINDOW.with(|cell| {
+        if let Some(ui) = cell.borrow_mut().as_mut() {
+            if ui.window.isVisible() {
+                ui.rebuild();
+            }
+        }
+    });
+}
+
+pub fn apply_close_policy(menu_bar_only: bool) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    if is_visible() {
+        return;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    if menu_bar_only {
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    } else {
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    }
+}
+
+impl SettingsWindow {
+    fn create(mtm: MainThreadMarker) -> Self {
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(960.0, 640.0));
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                rect,
+                NSWindowStyleMask::Titled
+                    | NSWindowStyleMask::Closable
+                    | NSWindowStyleMask::Miniaturizable
+                    | NSWindowStyleMask::Resizable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        window.setTitle(&NSString::from_str("OpenPad"));
+        window.center();
+        let content = NSView::initWithFrame(NSView::alloc(mtm), rect);
+        window.setContentView(Some(&content));
+        Self {
+            window,
+            content,
+            section: 0,
+        }
+    }
+
+    fn rebuild(&mut self) {
+        let mtm = self.content.mtm();
+        let bounds = self.content.bounds();
+        self.content.setSubviews(&objc2_foundation::NSArray::new());
+
+        for (index, title) in SECTIONS.iter().enumerate() {
+            let button = NSButton::initWithFrame(
+                NSButton::alloc(mtm),
+                NSRect::new(
+                    NSPoint::new(12.0, bounds.size.height - 48.0 - index as f64 * 36.0),
+                    NSSize::new(188.0, 28.0),
+                ),
+            );
+            button.setTitle(&NSString::from_str(title));
+            button.setTag(index as isize);
+            unsafe {
+                button.setTarget(Some(handler(mtm)));
+                button.setAction(Some(sel!(selectSection:)));
+            }
+            self.content.addSubview(&button);
+        }
+
+        let mut y = bounds.size.height - 40.0;
+        let x = 220.0;
+        match self.section {
+            0 => self.build_overview(mtm, x, &mut y),
+            1 => self.build_zones(mtm, x, &mut y),
+            2 => self.build_presets(mtm, x, &mut y),
+            3 => self.build_shapes(mtm, x, &mut y),
+            4 => self.build_layouts(mtm, x, &mut y),
+            5 => self.build_appearance(mtm, x, &mut y),
+            _ => self.build_backup(mtm, x, &mut y),
+        }
+    }
+
+    fn build_overview(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "OpenPad", 22.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            &if snap.paused {
+                "Paused — trackpad behaves normally.".into()
+            } else {
+                format!(
+                    "Enabled — hold {} to use the pad. The pointer stays put while the pad is active.",
+                    snap.trigger_name
+                )
+            },
+            13.0,
+        );
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Permission: {}    Event tap: {}    Trackpad: {}    Layout: {}",
+                if snap.permission { "Granted" } else { "Not granted" },
+                if snap.tap { "Live" } else { "Inactive" },
+                if snap.trackpad { "Connected" } else { "Missing" },
+                snap.layout_name
+            ),
+            12.0,
+        );
+        self.button(mtm, x, y, "Pause / Resume", sel!(togglePaused:));
+        if !snap.permission {
+            self.label(mtm, x, y, crate::macos::permissions::guidance(), 12.0);
+        }
+        self.button(mtm, x, y, "Request Permission", sel!(requestPermission:));
+        self.button(mtm, x, y, "Recheck Permission", sel!(recheckPermission:));
+        self.button(mtm, x, y, "Test Play/Pause", sel!(testPlayPause:));
+        self.label(mtm, x, y, "Default top bar: one centered Play/Pause button.", 12.0);
+    }
+
+    fn build_zones(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "Zones & Actions", 20.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Left: {}   Right: {}   Bottom: {}   Top: {}   Draw: {}",
+                snap.left_binding, snap.right_binding, snap.bottom_binding, snap.top_button, snap.draw
+            ),
+            12.0,
+        );
+        self.button(mtm, x, y, "Toggle Left Edge", sel!(toggleLeft:));
+        self.button(mtm, x, y, "Toggle Right Edge", sel!(toggleRight:));
+        self.button(mtm, x, y, "Toggle Bottom Edge", sel!(toggleBottom:));
+        self.button(mtm, x, y, "Toggle Top Buttons", sel!(toggleTop:));
+        self.button(mtm, x, y, "Toggle Draw Pad", sel!(toggleDraw:));
+        self.button(mtm, x, y, "Left Slider: Volume", sel!(leftVolume:));
+        self.button(mtm, x, y, "Left Slider: Brightness", sel!(leftBrightness:));
+        self.button(mtm, x, y, "Right Slider: Volume", sel!(rightVolume:));
+        self.button(mtm, x, y, "Right Slider: Brightness", sel!(rightBrightness:));
+        self.button(mtm, x, y, "Top Button: Play/Pause", sel!(buttonPlay:));
+        self.button(mtm, x, y, "Top Button: Mission Control", sel!(buttonMission:));
+        self.button(mtm, x, y, "Add Top Button", sel!(addButton:));
+        self.label(mtm, x, y, "Actions include shortcuts, apps, URLs, media, and shell commands.", 12.0);
+        let titles: Vec<_> = ActionCatalog::items().into_iter().take(8).map(|item| item.title).collect();
+        self.label(mtm, x, y, &format!("Catalog: {}", titles.join(", ")), 11.0);
+    }
+
+    fn build_presets(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        self.label(mtm, x, y, "Presets", 20.0);
+        for (index, preset) in PresetCatalog::STARTER.iter().chain(PresetCatalog::ALL.iter()).enumerate() {
+            let button = NSButton::initWithFrame(
+                NSButton::alloc(mtm),
+                NSRect::new(NSPoint::new(x, *y - 28.0), NSSize::new(280.0, 26.0)),
+            );
+            button.setTitle(&NSString::from_str(preset.name));
+            button.setTag(index as isize);
+            unsafe {
+                button.setTarget(Some(handler(mtm)));
+                button.setAction(Some(sel!(applyPreset:)));
+            }
+            self.content.addSubview(&button);
+            *y -= 30.0;
+        }
+        self.button(mtm, x, y, "Save Current as Custom Preset", sel!(saveCustom:));
+    }
+
+    fn build_shapes(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "Shapes", 20.0);
+        self.label(mtm, x, y, &snap.shapes, 12.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            "Circle → Mission Control, Checkmark → Notes, Z → Undo, Swipe Up → New Tab.",
+            12.0,
+        );
+        self.button(mtm, x, y, "Restore Built-in Shapes", sel!(restoreShapes:));
+    }
+
+    fn build_layouts(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "Layouts & Apps", 20.0);
+        self.label(mtm, x, y, &snap.rules, 12.0);
+        self.label(mtm, x, y, "OpenPad switches layouts when the frontmost app changes.", 12.0);
+    }
+
+    fn build_appearance(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "Trigger & Appearance", 20.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Trigger: {}    Mode: {}    Freeze cursor: {}    HUD: {}    Login: {}    Close: {}",
+                snap.trigger_name,
+                snap.trigger_mode,
+                snap.freeze,
+                snap.hud,
+                snap.login,
+                snap.close
+            ),
+            12.0,
+        );
+        self.button(mtm, x, y, "Trigger: Right Option", sel!(triggerRightOption:));
+        self.button(mtm, x, y, "Trigger: Fn / Globe", sel!(triggerFn:));
+        self.button(mtm, x, y, "Mode: Hold", sel!(modeHold:));
+        self.button(mtm, x, y, "Mode: Toggle", sel!(modeToggle:));
+        self.button(mtm, x, y, "Toggle Freeze Cursor", sel!(toggleFreeze:));
+        self.button(mtm, x, y, "Toggle Haptics", sel!(toggleHaptics:));
+        self.button(mtm, x, y, "HUD: Full Pad", sel!(hudFull:));
+        self.button(mtm, x, y, "HUD: Minimal", sel!(hudMinimal:));
+        self.button(mtm, x, y, "HUD: Off", sel!(hudOff:));
+        self.button(mtm, x, y, "Toggle Launch at Login", sel!(toggleLogin:));
+        self.button(mtm, x, y, "Toggle Menu Bar Only", sel!(toggleMenuBar:));
+    }
+
+    fn build_backup(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "Backup & Diagnostics", 20.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Version 0.3.0    Memory: {:.1} MB    Permission: {}    Event tap: {}",
+                snap.memory_mb,
+                if snap.permission { "Granted" } else { "Not granted" },
+                if snap.tap { "Live" } else { "Inactive" }
+            ),
+            12.0,
+        );
+        self.button(mtm, x, y, "Export Config", sel!(exportConfig:));
+        self.button(mtm, x, y, "Import Config", sel!(importConfig:));
+        self.button(mtm, x, y, "Reset to Defaults", sel!(resetDefaults:));
+        self.button(mtm, x, y, "Clear Activity Log", sel!(clearLog:));
+        self.label(mtm, x, y, &snap.log, 11.0);
+    }
+
+    fn label(&self, mtm: MainThreadMarker, x: f64, y: &mut f64, text: &str, size: f64) {
+        let field = NSTextField::initWithFrame(
+            NSTextField::alloc(mtm),
+            NSRect::new(NSPoint::new(x, *y - 22.0), NSSize::new(700.0, 22.0)),
+        );
+        field.setStringValue(&NSString::from_str(text));
+        field.setEditable(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        unsafe {
+            let font: Retained<AnyObject> = msg_send![class!(NSFont), systemFontOfSize: size];
+            let _: () = msg_send![&field, setFont: &*font];
+        }
+        self.content.addSubview(&field);
+        *y -= 26.0;
+    }
+
+    fn button(&self, mtm: MainThreadMarker, x: f64, y: &mut f64, title: &str, action: objc2::runtime::Sel) {
+        let button = NSButton::initWithFrame(
+            NSButton::alloc(mtm),
+            NSRect::new(NSPoint::new(x, *y - 28.0), NSSize::new(260.0, 26.0)),
+        );
+        button.setTitle(&NSString::from_str(title));
+        unsafe {
+            button.setTarget(Some(handler(mtm)));
+            button.setAction(Some(action));
+        }
+        self.content.addSubview(&button);
+        *y -= 32.0;
+    }
+}
+
+pub struct HandlerIvars;
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = HandlerIvars]
+    pub struct GuiHandler;
+
+    unsafe impl NSObjectProtocol for GuiHandler {}
+
+    impl GuiHandler {
+        #[unsafe(method(selectSection:))]
+        fn select_section(&self, sender: &NSButton) {
+            WINDOW.with(|cell| {
+                if let Some(ui) = cell.borrow_mut().as_mut() {
+                    ui.section = sender.tag() as usize;
+                    ui.rebuild();
+                }
+            });
+        }
+
+        #[unsafe(method(togglePaused:))]
+        fn toggle_paused(&self, _sender: &NSButton) { app::toggle_paused(); }
+
+        #[unsafe(method(requestPermission:))]
+        fn request_permission(&self, _sender: &NSButton) { app::request_permission(); }
+
+        #[unsafe(method(recheckPermission:))]
+        fn recheck_permission(&self, _sender: &NSButton) { app::recheck_permission(); }
+
+        #[unsafe(method(testPlayPause:))]
+        fn test_play(&self, _sender: &NSButton) { app::test_action(PadAction::PlayPause); }
+
+        #[unsafe(method(toggleLeft:))]
+        fn toggle_left(&self, _sender: &NSButton) { app::toggle_zone(|z| z.left_edge = !z.left_edge); }
+        #[unsafe(method(toggleRight:))]
+        fn toggle_right(&self, _sender: &NSButton) { app::toggle_zone(|z| z.right_edge = !z.right_edge); }
+        #[unsafe(method(toggleBottom:))]
+        fn toggle_bottom(&self, _sender: &NSButton) { app::toggle_zone(|z| z.bottom_edge = !z.bottom_edge); }
+        #[unsafe(method(toggleTop:))]
+        fn toggle_top(&self, _sender: &NSButton) { app::toggle_zone(|z| z.top_buttons = !z.top_buttons); }
+        #[unsafe(method(toggleDraw:))]
+        fn toggle_draw(&self, _sender: &NSButton) { app::toggle_zone(|z| z.middle_draw = !z.middle_draw); }
+
+        #[unsafe(method(leftVolume:))]
+        fn left_volume(&self, _sender: &NSButton) { app::set_left_binding(SliderBinding::Volume); }
+        #[unsafe(method(leftBrightness:))]
+        fn left_brightness(&self, _sender: &NSButton) { app::set_left_binding(SliderBinding::DisplayBrightness); }
+        #[unsafe(method(rightVolume:))]
+        fn right_volume(&self, _sender: &NSButton) { app::set_right_binding(SliderBinding::Volume); }
+        #[unsafe(method(rightBrightness:))]
+        fn right_brightness(&self, _sender: &NSButton) { app::set_right_binding(SliderBinding::DisplayBrightness); }
+        #[unsafe(method(buttonPlay:))]
+        fn button_play(&self, _sender: &NSButton) { app::set_top_action(PadAction::PlayPause, "Play/Pause"); }
+        #[unsafe(method(buttonMission:))]
+        fn button_mission(&self, _sender: &NSButton) { app::set_top_action(PadAction::MissionControl, "Mission"); }
+        #[unsafe(method(addButton:))]
+        fn add_button(&self, _sender: &NSButton) { app::add_button(); }
+
+        #[unsafe(method(applyPreset:))]
+        fn apply_preset(&self, sender: &NSButton) { app::apply_preset_index(sender.tag() as usize); }
+        #[unsafe(method(saveCustom:))]
+        fn save_custom(&self, _sender: &NSButton) { app::save_custom_preset(); }
+        #[unsafe(method(restoreShapes:))]
+        fn restore_shapes(&self, _sender: &NSButton) { app::restore_shapes(); }
+
+        #[unsafe(method(triggerRightOption:))]
+        fn trigger_right_option(&self, _sender: &NSButton) { app::set_trigger(ModifierKey::RightOption); }
+        #[unsafe(method(triggerFn:))]
+        fn trigger_fn(&self, _sender: &NSButton) { app::set_trigger(ModifierKey::Fn); }
+        #[unsafe(method(modeHold:))]
+        fn mode_hold(&self, _sender: &NSButton) { app::set_trigger_mode(TriggerMode::Hold); }
+        #[unsafe(method(modeToggle:))]
+        fn mode_toggle(&self, _sender: &NSButton) { app::set_trigger_mode(TriggerMode::Toggle); }
+        #[unsafe(method(toggleFreeze:))]
+        fn toggle_freeze(&self, _sender: &NSButton) { app::toggle_freeze(); }
+        #[unsafe(method(toggleHaptics:))]
+        fn toggle_haptics(&self, _sender: &NSButton) { app::toggle_haptics(); }
+        #[unsafe(method(hudFull:))]
+        fn hud_full(&self, _sender: &NSButton) { app::set_hud(HUDMode::FullPad); }
+        #[unsafe(method(hudMinimal:))]
+        fn hud_minimal(&self, _sender: &NSButton) { app::set_hud(HUDMode::Minimal); }
+        #[unsafe(method(hudOff:))]
+        fn hud_off(&self, _sender: &NSButton) { app::set_hud(HUDMode::Off); }
+        #[unsafe(method(toggleLogin:))]
+        fn toggle_login(&self, _sender: &NSButton) { app::toggle_login(); }
+        #[unsafe(method(toggleMenuBar:))]
+        fn toggle_menu_bar(&self, _sender: &NSButton) { app::toggle_menu_bar(); }
+
+        #[unsafe(method(exportConfig:))]
+        fn export_config(&self, _sender: &NSButton) { app::export_config(); }
+        #[unsafe(method(importConfig:))]
+        fn import_config(&self, _sender: &NSButton) { app::import_config(); }
+        #[unsafe(method(resetDefaults:))]
+        fn reset_defaults(&self, _sender: &NSButton) { app::reset_defaults(); }
+        #[unsafe(method(clearLog:))]
+        fn clear_log(&self, _sender: &NSButton) { app::clear_log(); }
+
+        #[unsafe(method(openWindow:))]
+        fn open_window(&self, _sender: &AnyObject) { show(); }
+        #[unsafe(method(quitApp:))]
+        fn quit_app(&self, _sender: &AnyObject) {
+            if let Some(mtm) = MainThreadMarker::new() {
+                NSApplication::sharedApplication(mtm).terminate(None);
+            }
+        }
+        #[unsafe(method(menuPause:))]
+        fn menu_pause(&self, _sender: &AnyObject) { app::toggle_paused(); }
+    }
+);
+
+impl GuiHandler {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(HandlerIvars);
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+thread_local! {
+    static HANDLER: RefCell<Option<Retained<GuiHandler>>> = const { RefCell::new(None) };
+}
+
+fn handler(mtm: MainThreadMarker) -> &'static GuiHandler {
+    HANDLER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(GuiHandler::new(mtm));
+        }
+        // Safety: retained for the process lifetime on the main thread.
+        unsafe { &*Retained::as_ptr(slot.as_ref().unwrap()) }
+    })
+}
+
+pub fn gui_handler(mtm: MainThreadMarker) -> Retained<GuiHandler> {
+    HANDLER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(GuiHandler::new(mtm));
+        }
+        slot.as_ref().unwrap().clone()
+    })
+}

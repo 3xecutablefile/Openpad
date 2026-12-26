@@ -1,0 +1,42 @@
+//! Hardware-independent OpenPad engine: zones, sliders, shapes, presets, JSON.
+
+pub mod action;
+pub mod binding;
+pub mod button_row;
+pub mod codec;
+pub mod cursor_freeze;
+pub mod engine;
+pub mod geometry;
+pub mod gui_support;
+pub mod hud;
+pub mod layout;
+pub mod modifier;
+pub mod presets;
+pub mod shape;
+pub mod slider;
+pub mod trackpad;
+pub mod unistroke;
+pub mod zone;
+
+pub use action::{ActionCatalog, ActionCatalogItem, ActionCategory, PadAction, ShortcutModifiers};
+pub use binding::{SliderBinding, SliderEdge};
+pub use button_row::{ButtonRow, PadButton};
+pub use codec::{ConfigArchiveError, LayoutCodec};
+pub use cursor_freeze::{CursorFreezeLogic, EventTapPreference, PointerDecision};
+pub use engine::{PadEngine, PadEngineOutput};
+pub use geometry::{GeometryMath, PadPoint, PadRect};
+pub use gui_support::{
+    ActivityKind, ActivityLog, ActivityLogEntry, CloseWindowBehavior, ConfigArchive, CustomPreset,
+    CustomPresetLibrary, ShortcutFormatting, TriggerGate, TriggerMode, URLValidation,
+};
+pub use hud::HUDState;
+pub use layout::{
+    AppLayoutRule, AppSettings, HUDMode, HUDPosition, PadLayout, SliderSlot,
+};
+pub use modifier::ModifierKey;
+pub use presets::{LayoutPreset, PresetCatalog};
+pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
+pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};
+pub use trackpad::{MockTrackpadInputProvider, TrackpadFrame, TrackpadTouch};
+pub use unistroke::{RecognitionResult, UnistrokeRecognizer, UnistrokeTemplate};
+pub use zone::{PadZone, ZoneEnablement, ZoneHitTester, ZoneMetrics};
