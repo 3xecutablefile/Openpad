@@ -268,6 +268,19 @@ fn is_pointer_event(kind: u32) -> bool {
 }
 
 extern "C" fn callback(
+    proxy: CGEventTapProxy,
+    kind: u32,
+    event: CGEventRef,
+    info: *mut std::ffi::c_void,
+) -> CGEventRef {
+    let mut result = event;
+    crate::macos::safety::guard("eventTap", || {
+        result = callback_inner(proxy, kind, event, info);
+    });
+    result
+}
+
+fn callback_inner(
     _proxy: CGEventTapProxy,
     kind: u32,
     event: CGEventRef,

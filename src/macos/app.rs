@@ -207,7 +207,7 @@ fn start_runtime(mtm: MainThreadMarker) {
         state.trackpad = trackpad_ok;
         state.log.append(ActivityKind::Info, "OpenPad ready");
         install_status_item(state, mtm);
-        apply_runtime(state);
+        apply_runtime_with_login(state, false);
     });
     if !permissions::is_trusted() {
         permissions::prompt_if_needed();
@@ -308,7 +308,7 @@ fn dispatch_main() {
 }
 
 extern "C" fn main_drain(_: *mut std::ffi::c_void) {
-    handle_pending();
+    crate::macos::safety::guard("main_drain", handle_pending);
 }
 
 fn handle_pending() {
@@ -388,9 +388,15 @@ fn apply_output(state: &mut AppState, output: openpad_core::PadEngineOutput) {
 }
 
 fn apply_runtime(state: &mut AppState) {
+    apply_runtime_with_login(state, true);
+}
+
+fn apply_runtime_with_login(state: &mut AppState, force_login_sync: bool) {
     state.engine.update_settings(state.settings.clone());
     state.gate.mode = state.settings.trigger_mode;
-    set_launch_at_login(state.settings.launch_at_login);
+    if force_login_sync || openpad_core::should_sync_login_item_on_launch(state.settings.launch_at_login) {
+        set_launch_at_login(state.settings.launch_at_login);
+    }
     if state.settings.paused || !state.engine.trigger_held {
         PAD_ACTIVE.store(false, Ordering::Relaxed);
         event_tap::set_freeze_wanted(false);
@@ -583,29 +589,18 @@ fn haptic() {
 }
 
 fn set_launch_at_login(enabled: bool) {
-    let Some(class) = objc2::runtime::AnyClass::get(c"SMAppService") else {
-        eprintln!("OpenPad: SMAppService is unavailable");
-        return;
-    };
-    let result = objc2::exception::catch(|| unsafe {
-        let service: Option<Retained<AnyObject>> = msg_send![class, mainApp];
-        let Some(service) = service else {
-            eprintln!("OpenPad: SMAppService.mainApp returned nil");
-            return;
-        };
-        let mut error: *mut AnyObject = std::ptr::null_mut();
-        let ok: bool = if enabled {
-            msg_send![&service, registerAndReturnError: &mut error]
-        } else {
-            msg_send![&service, unregisterAndReturnError: &mut error]
-        };
-        if !ok {
-            eprintln!("OpenPad: launch-at-login update failed");
-        }
-    });
-    if result.is_err() {
-        eprintln!("OpenPad: SMAppService raised an exception");
+    let mut err = [0i8; 512];
+    let status = unsafe { OpenPadSetLaunchAtLogin(if enabled { 1 } else { 0 }, err.as_mut_ptr(), err.len() as i32) };
+    if status != 0 {
+        let message = unsafe { std::ffi::CStr::from_ptr(err.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        crate::macos::safety::log_line(&format!("OpenPad launch-at-login: {message}"));
     }
+}
+
+extern "C" {
+    fn OpenPadSetLaunchAtLogin(enabled: i32, err: *mut i8, err_len: i32) -> i32;
 }
 
 fn resident_mb() -> f64 {
@@ -625,14 +620,13 @@ define_class!(
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
-            if let Err(_) = objc2::exception::catch(|| start_runtime(self.mtm())) {
-                eprintln!("OpenPad: launch raised an Objective-C exception");
-            }
+            let mtm = self.mtm();
+            crate::macos::safety::guard("applicationDidFinishLaunching", || start_runtime(mtm));
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _sender: &NSApplication, _flag: bool) -> bool {
-            window::show();
+            crate::macos::safety::guard("applicationShouldHandleReopen", window::show);
             true
         }
 
@@ -643,23 +637,27 @@ define_class!(
 
         #[unsafe(method(applicationDidBecomeActive:))]
         fn did_become_active(&self, _notification: &NSNotification) {
-            recheck_permission();
+            crate::macos::safety::guard("applicationDidBecomeActive", recheck_permission);
         }
 
         #[unsafe(method(applicationWillTerminate:))]
         fn will_terminate(&self, _notification: &NSNotification) {
-            PAD_ACTIVE.store(false, Ordering::Relaxed);
-            event_tap::stop();
-            multitouch::stop();
-            hud::hide();
-            with_state(|state| store::save(&state.settings));
+            crate::macos::safety::guard("applicationWillTerminate", || {
+                PAD_ACTIVE.store(false, Ordering::Relaxed);
+                event_tap::stop();
+                multitouch::stop();
+                hud::hide();
+                with_state(|state| store::save(&state.settings));
+            });
         }
     }
 
     impl AppDelegate {
         #[unsafe(method(appActivated:))]
         fn app_activated(&self, notification: &NSNotification) {
-            unsafe {
+            let notification = notification as *const NSNotification;
+            crate::macos::safety::guard("appActivated", || unsafe {
+                let notification = &*notification;
                 let info: *mut AnyObject = msg_send![notification, userInfo];
                 if info.is_null() {
                     return;
@@ -675,12 +673,12 @@ define_class!(
                     Some((*bundle).to_string())
                 };
                 with_state(|state| state.engine.set_frontmost_bundle_identifier(identifier));
-            }
+            });
         }
 
         #[unsafe(method(accessibilityChanged:))]
         fn accessibility_changed(&self, _notification: &NSNotification) {
-            recheck_permission();
+            crate::macos::safety::guard("accessibilityChanged", recheck_permission);
         }
     }
 );

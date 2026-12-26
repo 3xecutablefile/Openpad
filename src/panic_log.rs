@@ -28,3 +28,18 @@ pub fn format_panic(info: &PanicHookInfo<'_>) -> String {
 pub fn login_service_available(main_app_is_some: bool) -> bool {
     main_app_is_some
 }
+
+/// Launch should not touch SMAppService unless the user asked to start at login.
+pub fn should_sync_login_item_on_launch(launch_at_login: bool) -> bool {
+    launch_at_login
+}
+
+pub fn format_caught_panic(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        format!("OpenPad caught panic: {message}")
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        format!("OpenPad caught panic: {message}")
+    } else {
+        "OpenPad caught panic: unknown payload".into()
+    }
+}

@@ -131,6 +131,13 @@ extern "C" fn contact_callback(
     if !PAD_ACTIVE.load(Ordering::Relaxed) {
         return 0;
     }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        contact_callback_active(touches, count, timestamp);
+    }));
+    0
+}
+
+fn contact_callback_active(touches: *mut c_void, count: i32, timestamp: f64) {
     let mut parsed = Vec::new();
     if !touches.is_null() && count > 0 {
         unsafe {
@@ -155,7 +162,6 @@ extern "C" fn contact_callback(
             handler(frame);
         }
     }
-    0
 }
 
 unsafe fn load() -> Option<Library> {

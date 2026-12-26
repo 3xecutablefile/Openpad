@@ -351,9 +351,10 @@ dependencies = [
 
 [[package]]
 name = "openpad"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "block2",
+ "cc",
  "core-foundation",
  "core-graphics",
  "libc",
