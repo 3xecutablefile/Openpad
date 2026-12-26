@@ -1,6 +1,6 @@
 [package]
 name = "openpad"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 license = "MIT"
 description = "Hold a key. Your Mac trackpad becomes a control pad."
@@ -29,12 +29,15 @@ objc2-app-kit = "0.3.2"
 block2 = "0.6"
 libc = "0.2"
 
+[build-dependencies]
+cc = "1"
+
 [profile.release]
 opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
-panic = "abort"
+panic = "unwind"
 
 [profile.dev]
 panic = "unwind"

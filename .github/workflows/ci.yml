@@ -20,3 +20,17 @@ jobs:
           test -d dist/OpenPad.app
           test -x dist/OpenPad.app/Contents/MacOS/OpenPad
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' dist/OpenPad.app/Contents/Info.plist | grep -x 'app.openpad.OpenPad'
+      - name: Launch OpenPad and confirm it stays alive
+        run: |
+          set -euo pipefail
+          dist/OpenPad.app/Contents/MacOS/OpenPad >/tmp/openpad-launch.log 2>&1 &
+          pid=$!
+          sleep 6
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "OpenPad exited during launch"
+            cat /tmp/openpad-launch.log || true
+            cat "$HOME/Library/Logs/OpenPad.log" || true
+            exit 1
+          fi
+          kill "$pid" || true
+          wait "$pid" || true

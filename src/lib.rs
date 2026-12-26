@@ -35,7 +35,9 @@ pub use layout::{
     AppLayoutRule, AppSettings, HUDMode, HUDPosition, PadLayout, SliderSlot,
 };
 pub use modifier::ModifierKey;
-pub use panic_log::{format_panic, login_service_available};
+pub use panic_log::{
+    format_caught_panic, format_panic, login_service_available, should_sync_login_item_on_launch,
+};
 pub use presets::{LayoutPreset, PresetCatalog};
 pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
 pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};

@@ -1,5 +1,6 @@
 mod actions;
 mod app;
+mod safety;
 mod event_tap;
 mod hud;
 mod multitouch;

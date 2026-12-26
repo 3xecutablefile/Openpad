@@ -361,101 +361,112 @@ define_class!(
     impl GuiHandler {
         #[unsafe(method(selectSection:))]
         fn select_section(&self, sender: &NSButton) {
-            WINDOW.with(|cell| {
-                if let Some(ui) = cell.borrow_mut().as_mut() {
-                    ui.section = sender.tag() as usize;
-                    ui.rebuild();
-                }
+            let tag = sender.tag() as usize;
+            crate::macos::safety::guard("selectSection", || {
+                WINDOW.with(|cell| {
+                    if let Ok(mut slot) = cell.try_borrow_mut() {
+                        if let Some(ui) = slot.as_mut() {
+                            ui.section = tag;
+                            ui.rebuild();
+                        }
+                    }
+                });
             });
         }
 
         #[unsafe(method(togglePaused:))]
-        fn toggle_paused(&self, _sender: &NSButton) { app::toggle_paused(); }
+        fn toggle_paused(&self, _sender: &NSButton) { crate::macos::safety::guard("togglePaused", app::toggle_paused); }
 
         #[unsafe(method(requestPermission:))]
-        fn request_permission(&self, _sender: &NSButton) { app::request_permission(); }
+        fn request_permission(&self, _sender: &NSButton) { crate::macos::safety::guard("requestPermission", app::request_permission); }
 
         #[unsafe(method(recheckPermission:))]
-        fn recheck_permission(&self, _sender: &NSButton) { app::recheck_permission(); }
+        fn recheck_permission(&self, _sender: &NSButton) { crate::macos::safety::guard("recheckPermission", app::recheck_permission); }
 
         #[unsafe(method(testPlayPause:))]
-        fn test_play(&self, _sender: &NSButton) { app::test_action(PadAction::PlayPause); }
+        fn test_play(&self, _sender: &NSButton) { crate::macos::safety::guard("testPlayPause", || app::test_action(PadAction::PlayPause)); }
 
         #[unsafe(method(toggleLeft:))]
-        fn toggle_left(&self, _sender: &NSButton) { app::toggle_zone(|z| z.left_edge = !z.left_edge); }
+        fn toggle_left(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleLeft", || app::toggle_zone(|z| z.left_edge = !z.left_edge)); }
         #[unsafe(method(toggleRight:))]
-        fn toggle_right(&self, _sender: &NSButton) { app::toggle_zone(|z| z.right_edge = !z.right_edge); }
+        fn toggle_right(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleRight", || app::toggle_zone(|z| z.right_edge = !z.right_edge)); }
         #[unsafe(method(toggleBottom:))]
-        fn toggle_bottom(&self, _sender: &NSButton) { app::toggle_zone(|z| z.bottom_edge = !z.bottom_edge); }
+        fn toggle_bottom(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleBottom", || app::toggle_zone(|z| z.bottom_edge = !z.bottom_edge)); }
         #[unsafe(method(toggleTop:))]
-        fn toggle_top(&self, _sender: &NSButton) { app::toggle_zone(|z| z.top_buttons = !z.top_buttons); }
+        fn toggle_top(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleTop", || app::toggle_zone(|z| z.top_buttons = !z.top_buttons)); }
         #[unsafe(method(toggleDraw:))]
-        fn toggle_draw(&self, _sender: &NSButton) { app::toggle_zone(|z| z.middle_draw = !z.middle_draw); }
+        fn toggle_draw(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleDraw", || app::toggle_zone(|z| z.middle_draw = !z.middle_draw)); }
 
         #[unsafe(method(leftVolume:))]
-        fn left_volume(&self, _sender: &NSButton) { app::set_left_binding(SliderBinding::Volume); }
+        fn left_volume(&self, _sender: &NSButton) { crate::macos::safety::guard("leftVolume", || app::set_left_binding(SliderBinding::Volume)); }
         #[unsafe(method(leftBrightness:))]
-        fn left_brightness(&self, _sender: &NSButton) { app::set_left_binding(SliderBinding::DisplayBrightness); }
+        fn left_brightness(&self, _sender: &NSButton) { crate::macos::safety::guard("leftBrightness", || app::set_left_binding(SliderBinding::DisplayBrightness)); }
         #[unsafe(method(rightVolume:))]
-        fn right_volume(&self, _sender: &NSButton) { app::set_right_binding(SliderBinding::Volume); }
+        fn right_volume(&self, _sender: &NSButton) { crate::macos::safety::guard("rightVolume", || app::set_right_binding(SliderBinding::Volume)); }
         #[unsafe(method(rightBrightness:))]
-        fn right_brightness(&self, _sender: &NSButton) { app::set_right_binding(SliderBinding::DisplayBrightness); }
+        fn right_brightness(&self, _sender: &NSButton) { crate::macos::safety::guard("rightBrightness", || app::set_right_binding(SliderBinding::DisplayBrightness)); }
         #[unsafe(method(buttonPlay:))]
-        fn button_play(&self, _sender: &NSButton) { app::set_top_action(PadAction::PlayPause, "Play/Pause"); }
+        fn button_play(&self, _sender: &NSButton) { crate::macos::safety::guard("buttonPlay", || app::set_top_action(PadAction::PlayPause, "Play/Pause")); }
         #[unsafe(method(buttonMission:))]
-        fn button_mission(&self, _sender: &NSButton) { app::set_top_action(PadAction::MissionControl, "Mission"); }
+        fn button_mission(&self, _sender: &NSButton) { crate::macos::safety::guard("buttonMission", || app::set_top_action(PadAction::MissionControl, "Mission")); }
         #[unsafe(method(addButton:))]
-        fn add_button(&self, _sender: &NSButton) { app::add_button(); }
+        fn add_button(&self, _sender: &NSButton) { crate::macos::safety::guard("addButton", app::add_button); }
 
         #[unsafe(method(applyPreset:))]
-        fn apply_preset(&self, sender: &NSButton) { app::apply_preset_index(sender.tag() as usize); }
+        fn apply_preset(&self, sender: &NSButton) { let index = sender.tag() as usize; crate::macos::safety::guard("applyPreset", || app::apply_preset_index(index)); }
         #[unsafe(method(saveCustom:))]
-        fn save_custom(&self, _sender: &NSButton) { app::save_custom_preset(); }
+        fn save_custom(&self, _sender: &NSButton) { crate::macos::safety::guard("saveCustom", app::save_custom_preset); }
         #[unsafe(method(restoreShapes:))]
-        fn restore_shapes(&self, _sender: &NSButton) { app::restore_shapes(); }
+        fn restore_shapes(&self, _sender: &NSButton) { crate::macos::safety::guard("restoreShapes", app::restore_shapes); }
 
         #[unsafe(method(triggerRightOption:))]
-        fn trigger_right_option(&self, _sender: &NSButton) { app::set_trigger(ModifierKey::RightOption); }
+        fn trigger_right_option(&self, _sender: &NSButton) { crate::macos::safety::guard("triggerRightOption", || app::set_trigger(ModifierKey::RightOption)); }
         #[unsafe(method(triggerFn:))]
-        fn trigger_fn(&self, _sender: &NSButton) { app::set_trigger(ModifierKey::Fn); }
+        fn trigger_fn(&self, _sender: &NSButton) { crate::macos::safety::guard("triggerFn", || app::set_trigger(ModifierKey::Fn)); }
         #[unsafe(method(modeHold:))]
-        fn mode_hold(&self, _sender: &NSButton) { app::set_trigger_mode(TriggerMode::Hold); }
+        fn mode_hold(&self, _sender: &NSButton) { crate::macos::safety::guard("modeHold", || app::set_trigger_mode(TriggerMode::Hold)); }
         #[unsafe(method(modeToggle:))]
-        fn mode_toggle(&self, _sender: &NSButton) { app::set_trigger_mode(TriggerMode::Toggle); }
+        fn mode_toggle(&self, _sender: &NSButton) { crate::macos::safety::guard("modeToggle", || app::set_trigger_mode(TriggerMode::Toggle)); }
         #[unsafe(method(toggleFreeze:))]
-        fn toggle_freeze(&self, _sender: &NSButton) { app::toggle_freeze(); }
+        fn toggle_freeze(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleFreeze", app::toggle_freeze); }
         #[unsafe(method(toggleHaptics:))]
-        fn toggle_haptics(&self, _sender: &NSButton) { app::toggle_haptics(); }
+        fn toggle_haptics(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleHaptics", app::toggle_haptics); }
         #[unsafe(method(hudFull:))]
-        fn hud_full(&self, _sender: &NSButton) { app::set_hud(HUDMode::FullPad); }
+        fn hud_full(&self, _sender: &NSButton) { crate::macos::safety::guard("hudFull", || app::set_hud(HUDMode::FullPad)); }
         #[unsafe(method(hudMinimal:))]
-        fn hud_minimal(&self, _sender: &NSButton) { app::set_hud(HUDMode::Minimal); }
+        fn hud_minimal(&self, _sender: &NSButton) { crate::macos::safety::guard("hudMinimal", || app::set_hud(HUDMode::Minimal)); }
         #[unsafe(method(hudOff:))]
-        fn hud_off(&self, _sender: &NSButton) { app::set_hud(HUDMode::Off); }
+        fn hud_off(&self, _sender: &NSButton) { crate::macos::safety::guard("hudOff", || app::set_hud(HUDMode::Off)); }
         #[unsafe(method(toggleLogin:))]
-        fn toggle_login(&self, _sender: &NSButton) { app::toggle_login(); }
+        fn toggle_login(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleLogin", app::toggle_login); }
         #[unsafe(method(toggleMenuBar:))]
-        fn toggle_menu_bar(&self, _sender: &NSButton) { app::toggle_menu_bar(); }
+        fn toggle_menu_bar(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleMenuBar", app::toggle_menu_bar); }
 
         #[unsafe(method(exportConfig:))]
-        fn export_config(&self, _sender: &NSButton) { app::export_config(); }
+        fn export_config(&self, _sender: &NSButton) { crate::macos::safety::guard("exportConfig", app::export_config); }
         #[unsafe(method(importConfig:))]
-        fn import_config(&self, _sender: &NSButton) { app::import_config(); }
+        fn import_config(&self, _sender: &NSButton) { crate::macos::safety::guard("importConfig", app::import_config); }
         #[unsafe(method(resetDefaults:))]
-        fn reset_defaults(&self, _sender: &NSButton) { app::reset_defaults(); }
+        fn reset_defaults(&self, _sender: &NSButton) { crate::macos::safety::guard("resetDefaults", app::reset_defaults); }
         #[unsafe(method(clearLog:))]
-        fn clear_log(&self, _sender: &NSButton) { app::clear_log(); }
+        fn clear_log(&self, _sender: &NSButton) { crate::macos::safety::guard("clearLog", app::clear_log); }
 
         #[unsafe(method(openWindow:))]
-        fn open_window(&self, _sender: &AnyObject) { show(); }
+        fn open_window(&self, _sender: &AnyObject) {
+            crate::macos::safety::guard("openWindow", show);
+        }
         #[unsafe(method(quitApp:))]
         fn quit_app(&self, _sender: &AnyObject) {
-            if let Some(mtm) = MainThreadMarker::new() {
-                NSApplication::sharedApplication(mtm).terminate(None);
-            }
+            crate::macos::safety::guard("quitApp", || {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    NSApplication::sharedApplication(mtm).terminate(None);
+                }
+            });
         }
         #[unsafe(method(menuPause:))]
-        fn menu_pause(&self, _sender: &AnyObject) { app::toggle_paused(); }
+        fn menu_pause(&self, _sender: &AnyObject) {
+            crate::macos::safety::guard("menuPause", app::toggle_paused);
+        }
     }
 );
 
