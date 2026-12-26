@@ -213,7 +213,8 @@ fn bundle_version() -> Option<String> {
     unsafe {
         let bundle: Option<Retained<AnyObject>> = msg_send![class!(NSBundle), mainBundle];
         let bundle = bundle?;
-        if !bundle.respondsToSelector(sel!(infoDictionary)) {
+        let responds: bool = msg_send![&bundle, respondsToSelector: sel!(infoDictionary)];
+        if !responds {
             return None;
         }
         let info: Option<Retained<AnyObject>> = msg_send![&bundle, infoDictionary];
@@ -228,7 +229,8 @@ fn current_bundle() -> Option<PathBuf> {
     unsafe {
         let bundle: Option<Retained<AnyObject>> = msg_send![class!(NSBundle), mainBundle];
         let bundle = bundle?;
-        if !bundle.respondsToSelector(sel!(bundlePath)) {
+        let responds: bool = msg_send![&bundle, respondsToSelector: sel!(bundlePath)];
+        if !responds {
             return None;
         }
         let path: Option<Retained<NSString>> = msg_send![&bundle, bundlePath];
