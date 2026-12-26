@@ -51,13 +51,21 @@ type SetBrightness = unsafe extern "C" fn(u32, f32) -> i32;
 
 fn display_services() -> (Option<GetBrightness>, Option<SetBrightness>) {
     unsafe {
-        let path = CString::new("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices").unwrap();
+        let Ok(path) = CString::new("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices") else {
+            return (None, None);
+        };
         let handle = dlopen(path.as_ptr(), RTLD_NOW);
         if handle.is_null() {
             return (None, None);
         }
-        let get = dlsym(handle, CString::new("DisplayServicesGetBrightness").unwrap().as_ptr());
-        let set = dlsym(handle, CString::new("DisplayServicesSetBrightness").unwrap().as_ptr());
+        let Ok(get_name) = CString::new("DisplayServicesGetBrightness") else {
+            return (None, None);
+        };
+        let Ok(set_name) = CString::new("DisplayServicesSetBrightness") else {
+            return (None, None);
+        };
+        let get = dlsym(handle, get_name.as_ptr());
+        let set = dlsym(handle, set_name.as_ptr());
         (
             if get.is_null() { None } else { Some(std::mem::transmute(get)) },
             if set.is_null() { None } else { Some(std::mem::transmute(set)) },

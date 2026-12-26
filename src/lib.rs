@@ -11,6 +11,7 @@ pub mod gui_support;
 pub mod hud;
 pub mod layout;
 pub mod modifier;
+pub mod panic_log;
 pub mod presets;
 pub mod shape;
 pub mod slider;
@@ -34,6 +35,7 @@ pub use layout::{
     AppLayoutRule, AppSettings, HUDMode, HUDPosition, PadLayout, SliderSlot,
 };
 pub use modifier::ModifierKey;
+pub use panic_log::{format_panic, login_service_available};
 pub use presets::{LayoutPreset, PresetCatalog};
 pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
 pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};

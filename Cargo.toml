@@ -1,6 +1,6 @@
 [package]
 name = "openpad"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 license = "MIT"
 description = "Hold a key. Your Mac trackpad becomes a control pad."
@@ -23,7 +23,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 core-graphics = "0.24"
-objc2 = "0.6.2"
+objc2 = { version = "0.6.2", features = ["exception"] }
 objc2-foundation = "0.3.2"
 objc2-app-kit = "0.3.2"
 block2 = "0.6"
