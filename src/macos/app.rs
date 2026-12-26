@@ -1,0 +1,661 @@
+use crate::macos::actions;
+use crate::macos::event_tap;
+use crate::macos::hud;
+use crate::macos::multitouch::{self, PAD_ACTIVE};
+use crate::macos::permissions;
+use crate::macos::store;
+use crate::macos::window;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{class, define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSMenu, NSMenuItem,
+    NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWorkspace,
+};
+use objc2_foundation::{
+    ns_string, NSNotification, NSObject, NSObjectProtocol, NSString,
+};
+use openpad_core::{
+    cursor_freeze::pad_is_engaged, ActivityKind, ActivityLog, AppSettings, CloseWindowBehavior,
+    ConfigArchive, CustomPresetLibrary, HUDMode, HUDState, ModifierKey, PadAction, PadEngine,
+    PadLayout, PresetCatalog, ShapeLibrary, SliderBinding, TrackpadFrame, TriggerGate, TriggerMode,
+    ZoneEnablement,
+};
+use std::cell::RefCell;
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
+
+thread_local! {
+    static STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
+}
+
+static PENDING_FRAME: Mutex<Option<TrackpadFrame>> = Mutex::new(None);
+static PENDING_FLAGS: Mutex<Option<u64>> = Mutex::new(None);
+static PENDING_ESCAPE: Mutex<bool> = Mutex::new(false);
+
+pub struct Snapshot {
+    pub paused: bool,
+    pub trigger_name: String,
+    pub permission: bool,
+    pub tap: bool,
+    pub trackpad: bool,
+    pub layout_name: String,
+    pub left_binding: String,
+    pub right_binding: String,
+    pub bottom_binding: String,
+    pub top_button: String,
+    pub draw: String,
+    pub shapes: String,
+    pub rules: String,
+    pub trigger_mode: String,
+    pub freeze: bool,
+    pub hud: String,
+    pub login: bool,
+    pub close: String,
+    pub memory_mb: f64,
+    pub log: String,
+}
+
+struct AppState {
+    settings: AppSettings,
+    engine: PadEngine,
+    gate: TriggerGate,
+    log: ActivityLog,
+    permission: bool,
+    trackpad: bool,
+    hud: HUDState,
+    status_item: Option<Retained<NSStatusItem>>,
+}
+
+pub fn run() {
+    let mtm = MainThreadMarker::new().expect("OpenPad must start on the main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    let delegate = AppDelegate::new(mtm);
+    app.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*delegate)));
+    // Keep the delegate alive for the process lifetime.
+    std::mem::forget(delegate);
+    app.run();
+}
+
+fn with_state<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
+    STATE.with(|cell| cell.borrow_mut().as_mut().map(f))
+}
+
+pub fn snapshot() -> Snapshot {
+    with_state(|state| {
+        let layout = state.engine.current_layout();
+        Snapshot {
+            paused: state.settings.paused,
+            trigger_name: state.settings.trigger_key.display_name().into(),
+            permission: state.permission,
+            tap: event_tap::is_tap_active(),
+            trackpad: state.trackpad,
+            layout_name: layout.name.clone(),
+            left_binding: layout.left_slider.binding.display_name().into(),
+            right_binding: layout.right_slider.binding.display_name().into(),
+            bottom_binding: layout.bottom_slider.binding.display_name().into(),
+            top_button: layout
+                .buttons
+                .first()
+                .map(|button| button.label.clone())
+                .unwrap_or_else(|| "None".into()),
+            draw: if layout.zones.middle_draw { "On".into() } else { "Off".into() },
+            shapes: state
+                .settings
+                .global_shapes
+                .iter()
+                .map(|shape| shape.name.clone())
+                .collect::<Vec<_>>()
+                .join(", "),
+            rules: state
+                .settings
+                .app_rules
+                .iter()
+                .map(|rule| format!("{} → {}", rule.app_name, rule.bundle_identifier))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            trigger_mode: state.settings.trigger_mode.display_name().into(),
+            freeze: state.settings.freeze_cursor_while_active,
+            hud: state.settings.hud_mode.display_name().into(),
+            login: state.settings.launch_at_login,
+            close: state.settings.close_window_behavior.display_name().into(),
+            memory_mb: resident_mb(),
+            log: state
+                .log
+                .entries
+                .iter()
+                .rev()
+                .take(12)
+                .map(|entry| format!("{}  {}", entry.kind.as_str(), entry.message))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    })
+    .unwrap_or(Snapshot {
+        paused: false,
+        trigger_name: "Right Option".into(),
+        permission: false,
+        tap: false,
+        trackpad: false,
+        layout_name: "Everyday".into(),
+        left_binding: "Display Brightness".into(),
+        right_binding: "Volume".into(),
+        bottom_binding: "Off".into(),
+        top_button: "Play/Pause".into(),
+        draw: "On".into(),
+        shapes: String::new(),
+        rules: String::new(),
+        trigger_mode: "Hold".into(),
+        freeze: true,
+        hud: "Full Pad Overlay".into(),
+        login: false,
+        close: "Keep in Dock".into(),
+        memory_mb: 0.0,
+        log: String::new(),
+    })
+}
+
+fn start_runtime(mtm: MainThreadMarker) {
+    let settings = store::load();
+    store::save(&settings);
+    let mut engine = PadEngine::new(settings.clone());
+    engine.set_frontmost_bundle_identifier(
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .and_then(|app| app.bundleIdentifier())
+            .map(|id| id.to_string()),
+    );
+    let mut gate = TriggerGate::new(settings.trigger_mode);
+    gate.mode = settings.trigger_mode;
+    STATE.with(|cell| {
+        *cell.borrow_mut() = Some(AppState {
+            settings,
+            engine,
+            gate,
+            log: ActivityLog::default(),
+            permission: permissions::is_trusted(),
+            trackpad: false,
+            hud: HUDState::hidden(),
+            status_item: None,
+        });
+    });
+
+    event_tap::set_callbacks(on_flags, on_escape);
+    event_tap::start();
+    multitouch::set_handler(Box::new(|frame| {
+        *PENDING_FRAME.lock().unwrap() = Some(frame);
+        dispatch_main();
+    }));
+    let trackpad_ok = multitouch::start().is_ok();
+    with_state(|state| {
+        state.trackpad = trackpad_ok;
+        state.log.append(ActivityKind::Info, "OpenPad ready");
+        install_status_item(state, mtm);
+        apply_runtime(state);
+    });
+    if !permissions::is_trusted() {
+        permissions::prompt_if_needed();
+    }
+    observe_workspace();
+    // The settings window is created lazily from the menu bar.
+}
+
+fn install_status_item(state: &mut AppState, mtm: MainThreadMarker) {
+    let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+    if let Some(button) = item.button(mtm) {
+        button.setTitle(ns_string!("OpenPad"));
+    }
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("OpenPad"));
+    let handler = window::gui_handler(mtm);
+    add_menu_item(&menu, mtm, "Open OpenPad…", sel!(openWindow:), &handler);
+    add_menu_item(&menu, mtm, "Pause / Resume", sel!(menuPause:), &handler);
+    add_menu_item(&menu, mtm, "Quit OpenPad", sel!(quitApp:), &handler);
+    item.setMenu(Some(&menu));
+    state.status_item = Some(item);
+}
+
+fn add_menu_item(
+    menu: &NSMenu,
+    mtm: MainThreadMarker,
+    title: &str,
+    action: objc2::runtime::Sel,
+    handler: &AnyObject,
+) {
+    let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+        NSMenuItem::alloc(mtm),
+        &NSString::from_str(title),
+        Some(action),
+        ns_string!(""),
+    );
+    unsafe { item.setTarget(Some(handler)) };
+    menu.addItem(&item);
+}
+
+fn observe_workspace() {
+    unsafe {
+        let center: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let note_center: Retained<AnyObject> = msg_send![&center, notificationCenter];
+        let observer = AppDelegate::shared_observer();
+        let _: () = msg_send![
+            &note_center,
+            addObserver: &*observer,
+            selector: sel!(appActivated:),
+            name: ns_string!("NSWorkspaceDidActivateApplicationNotification"),
+            object: std::ptr::null::<AnyObject>()
+        ];
+        let dist: Retained<AnyObject> = msg_send![class!(NSDistributedNotificationCenter), defaultCenter];
+        let _: () = msg_send![
+            &dist,
+            addObserver: &*observer,
+            selector: sel!(accessibilityChanged:),
+            name: ns_string!("com.apple.accessibility.api"),
+            object: std::ptr::null::<AnyObject>()
+        ];
+    }
+}
+
+fn on_flags(flags: u64) {
+    *PENDING_FLAGS.lock().unwrap() = Some(flags);
+    handle_pending();
+}
+
+fn on_escape() {
+    *PENDING_ESCAPE.lock().unwrap() = true;
+    handle_pending();
+}
+
+fn dispatch_main() {
+    unsafe {
+        dispatch_async_f(dispatch_get_main_queue(), std::ptr::null_mut(), Some(main_drain));
+    }
+}
+
+extern "C" fn main_drain(_: *mut std::ffi::c_void) {
+    handle_pending();
+}
+
+fn handle_pending() {
+    if let Some(flags) = PENDING_FLAGS.lock().unwrap().take() {
+        with_state(|state| handle_flags(state, flags));
+    }
+    if std::mem::take(&mut *PENDING_ESCAPE.lock().unwrap()) {
+        with_state(deactivate_from_escape);
+    }
+    if let Some(frame) = PENDING_FRAME.lock().unwrap().take() {
+        with_state(|state| {
+            let output = state.engine.handle_frame(&frame);
+            apply_output(state, output);
+        });
+    }
+}
+
+fn handle_flags(state: &mut AppState, flags: u64) {
+    let held = state.settings.trigger_key.is_held(flags);
+    let active = state.gate.update(held);
+    if active != state.engine.trigger_held {
+        let output = state.engine.set_trigger_held(active);
+        state.log.append(
+            ActivityKind::Trigger,
+            if active { "Pad activated" } else { "Pad released" },
+        );
+        apply_output(state, output);
+    }
+}
+
+fn deactivate_from_escape(state: &mut AppState) {
+    if !state.engine.trigger_held && !state.gate.pad_active {
+        event_tap::set_freeze_wanted(false);
+        return;
+    }
+    state.gate.force_deactivate();
+    let output = state.engine.set_trigger_held(false);
+    state.log.append(ActivityKind::Trigger, "Pad cancelled with Escape");
+    apply_output(state, output);
+}
+
+fn apply_output(state: &mut AppState, output: openpad_core::PadEngineOutput) {
+    let pad_active = pad_is_engaged(state.engine.trigger_held, state.settings.paused);
+    PAD_ACTIVE.store(pad_active, Ordering::Relaxed);
+    let freeze = pad_active && state.settings.freeze_cursor_while_active;
+    if freeze && !event_tap::is_tap_active() {
+        event_tap::ensure_tap_running();
+    }
+    event_tap::set_freeze_wanted(freeze);
+    event_tap::set_engine_suppress(output.suppress_pointer || freeze);
+    let fired = output.actions.iter().any(|action| *action != PadAction::None);
+    if fired || output.haptic_tick {
+        haptic();
+    }
+    for action in &output.actions {
+        actions::perform(action);
+        if *action != PadAction::None {
+            state.log.append(ActivityKind::Action, action.display_name());
+        }
+    }
+    state.hud = output.hud;
+    if pad_active {
+        hud::update(
+            &state.hud,
+            state.settings.hud_position,
+            state.settings.hud_opacity,
+            state.settings.hud_scale,
+        );
+    } else {
+        hud::hide();
+    }
+}
+
+fn apply_runtime(state: &mut AppState) {
+    state.engine.update_settings(state.settings.clone());
+    state.gate.mode = state.settings.trigger_mode;
+    set_launch_at_login(state.settings.launch_at_login);
+    if state.settings.paused || !state.engine.trigger_held {
+        PAD_ACTIVE.store(false, Ordering::Relaxed);
+        event_tap::set_freeze_wanted(false);
+        event_tap::set_engine_suppress(false);
+        hud::hide();
+    }
+    window::apply_close_policy(state.settings.close_window_behavior == CloseWindowBehavior::MenuBarOnly);
+    store::save(&state.settings);
+}
+
+fn persist(mutate: impl FnOnce(&mut AppSettings)) {
+    with_state(|state| {
+        mutate(&mut state.settings);
+        apply_runtime(state);
+    });
+    window::refresh_if_visible();
+}
+
+pub fn toggle_paused() {
+    persist(|settings| settings.paused = !settings.paused);
+}
+
+pub fn request_permission() {
+    permissions::prompt_if_needed();
+    permissions::open_system_settings();
+    recheck_permission();
+}
+
+pub fn recheck_permission() {
+    with_state(|state| {
+        state.permission = permissions::is_trusted();
+        if state.permission {
+            event_tap::ensure_tap_running();
+        }
+    });
+    window::refresh_if_visible();
+}
+
+pub fn test_action(action: PadAction) {
+    actions::perform(&action);
+    with_state(|state| state.log.append(ActivityKind::Action, format!("Tested {}", action.display_name())));
+}
+
+pub fn toggle_zone(mutate: impl FnOnce(&mut ZoneEnablement)) {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            mutate(&mut layout.zones);
+        }
+    });
+}
+
+pub fn set_left_binding(binding: SliderBinding) {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            layout.left_slider.binding = binding;
+        }
+    });
+}
+
+pub fn set_right_binding(binding: SliderBinding) {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            layout.right_slider.binding = binding;
+        }
+    });
+}
+
+pub fn set_top_action(action: PadAction, label: &str) {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            if let Some(button) = layout.buttons.first_mut() {
+                button.action = action;
+                button.label = label.into();
+            } else {
+                layout.buttons = PadLayout::default_buttons();
+            }
+        }
+    });
+}
+
+pub fn add_button() {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            if layout.buttons.len() < 8 {
+                layout.buttons.push(openpad_core::PadButton::new("Button", PadAction::PlayPause));
+            }
+        }
+    });
+}
+
+pub fn apply_preset_index(index: usize) {
+    persist(|settings| {
+        let presets: Vec<_> = PresetCatalog::STARTER.iter().chain(PresetCatalog::ALL.iter()).collect();
+        if let Some(preset) = presets.get(index) {
+            let mut layout = preset.make_layout();
+            if let Some(existing) = settings.layouts.iter().position(|item| item.preset_identifier.as_deref() == Some(preset.id) || item.name == preset.name) {
+                layout.id = settings.layouts[existing].id;
+                settings.layouts[existing] = layout.clone();
+            } else {
+                settings.layouts.push(layout.clone());
+            }
+            settings.default_layout_id = layout.id;
+        }
+    });
+}
+
+pub fn save_custom_preset() {
+    persist(|settings| {
+        let preset = CustomPresetLibrary::save_current("Custom", settings);
+        settings.custom_presets.push(preset);
+    });
+}
+
+pub fn restore_shapes() {
+    persist(|settings| {
+        settings.global_shapes = ShapeLibrary::built_in_shapes();
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == settings.default_layout_id) {
+            layout.shapes = ShapeLibrary::built_in_shapes();
+        }
+    });
+}
+
+pub fn set_trigger(key: ModifierKey) {
+    persist(|settings| settings.trigger_key = key);
+}
+pub fn set_trigger_mode(mode: TriggerMode) {
+    persist(|settings| settings.trigger_mode = mode);
+}
+pub fn toggle_freeze() {
+    persist(|settings| settings.freeze_cursor_while_active = !settings.freeze_cursor_while_active);
+}
+pub fn toggle_haptics() {
+    persist(|settings| settings.haptics_enabled = !settings.haptics_enabled);
+}
+pub fn set_hud(mode: HUDMode) {
+    persist(|settings| settings.hud_mode = mode);
+}
+pub fn toggle_login() {
+    persist(|settings| settings.launch_at_login = !settings.launch_at_login);
+}
+pub fn toggle_menu_bar() {
+    persist(|settings| {
+        settings.close_window_behavior = match settings.close_window_behavior {
+            CloseWindowBehavior::KeepInDock => CloseWindowBehavior::MenuBarOnly,
+            CloseWindowBehavior::MenuBarOnly => CloseWindowBehavior::KeepInDock,
+        };
+    });
+}
+
+pub fn export_config() {
+    with_state(|state| {
+        if let Ok(data) = ConfigArchive::export(&state.settings) {
+            let path = store::directory().join("OpenPad-export.json");
+            let _ = std::fs::write(&path, data);
+            state.log.append(ActivityKind::Info, format!("Exported {}", path.display()));
+        }
+    });
+    window::refresh_if_visible();
+}
+
+pub fn import_config() {
+    let path = store::directory().join("OpenPad-export.json");
+    if let Ok(data) = std::fs::read(&path) {
+        if let Ok(settings) = ConfigArchive::import_settings(&data) {
+            persist(|current| *current = settings);
+        }
+    }
+}
+
+pub fn reset_defaults() {
+    persist(|settings| *settings = PresetCatalog::factory_settings());
+}
+
+pub fn clear_log() {
+    with_state(|state| state.log.clear());
+    window::refresh_if_visible();
+}
+
+fn haptic() {
+    unsafe {
+        let manager: Retained<AnyObject> = msg_send![class!(NSHapticFeedbackManager), defaultPerformer];
+        let _: () = msg_send![&manager, performFeedbackPattern: 1isize, performanceTime: 0usize];
+    }
+}
+
+fn set_launch_at_login(enabled: bool) {
+    unsafe {
+        let service: Retained<AnyObject> = msg_send![class!(SMAppService), mainApp];
+        if enabled {
+            let _: bool = msg_send![&service, registerAndReturnError: std::ptr::null_mut::<AnyObject>()];
+        } else {
+            let _: bool = msg_send![&service, unregisterAndReturnError: std::ptr::null_mut::<AnyObject>()];
+        }
+    }
+}
+
+fn resident_mb() -> f64 {
+    0.0
+}
+
+struct DelegateIvars;
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = DelegateIvars]
+    struct AppDelegate;
+
+    unsafe impl NSObjectProtocol for AppDelegate {}
+
+    unsafe impl NSApplicationDelegate for AppDelegate {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, _notification: &NSNotification) {
+            start_runtime(self.mtm());
+        }
+
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_handle_reopen(&self, _sender: &NSApplication, _flag: bool) -> bool {
+            window::show();
+            true
+        }
+
+        #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
+        fn should_terminate_after_last_window(&self, _sender: &NSApplication) -> bool {
+            false
+        }
+
+        #[unsafe(method(applicationDidBecomeActive:))]
+        fn did_become_active(&self, _notification: &NSNotification) {
+            recheck_permission();
+        }
+
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _notification: &NSNotification) {
+            PAD_ACTIVE.store(false, Ordering::Relaxed);
+            event_tap::stop();
+            multitouch::stop();
+            hud::hide();
+            with_state(|state| store::save(&state.settings));
+        }
+    }
+
+    impl AppDelegate {
+        #[unsafe(method(appActivated:))]
+        fn app_activated(&self, notification: &NSNotification) {
+            unsafe {
+                let info: *mut AnyObject = msg_send![notification, userInfo];
+                if info.is_null() {
+                    return;
+                }
+                let app: *mut AnyObject = msg_send![info, objectForKey: ns_string!("NSWorkspaceApplicationKey")];
+                if app.is_null() {
+                    return;
+                }
+                let bundle: *mut NSString = msg_send![app, bundleIdentifier];
+                let identifier = if bundle.is_null() {
+                    None
+                } else {
+                    Some((*bundle).to_string())
+                };
+                with_state(|state| state.engine.set_frontmost_bundle_identifier(identifier));
+            }
+        }
+
+        #[unsafe(method(accessibilityChanged:))]
+        fn accessibility_changed(&self, _notification: &NSNotification) {
+            recheck_permission();
+        }
+    }
+);
+
+impl AppDelegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(DelegateIvars);
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn shared_observer() -> Retained<AppDelegate> {
+        OBSERVER.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(AppDelegate::new(MainThreadMarker::new().unwrap()));
+            }
+            slot.as_ref().unwrap().clone()
+        })
+    }
+}
+
+thread_local! {
+    static OBSERVER: RefCell<Option<Retained<AppDelegate>>> = const { RefCell::new(None) };
+}
+
+#[link(name = "System", kind = "dylib")]
+extern "C" {
+    fn dispatch_get_main_queue() -> *mut std::ffi::c_void;
+    fn dispatch_async_f(
+        queue: *mut std::ffi::c_void,
+        context: *mut std::ffi::c_void,
+        work: Option<extern "C" fn(*mut std::ffi::c_void)>,
+    );
+}
+
+#[link(name = "ServiceManagement", kind = "framework")]
+extern "C" {}

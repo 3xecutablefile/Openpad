@@ -11,19 +11,20 @@ SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 mkdir -p "$ROOT/dist"
 
 echo "Building OpenPad ($CONFIG)…"
-swift build -c "$CONFIG" --product OpenPad
+if [[ "$CONFIG" == "release" ]]; then
+  cargo build --release --bin OpenPad
+  BIN="$ROOT/target/release/OpenPad"
+else
+  cargo build --bin OpenPad
+  BIN="$ROOT/target/debug/OpenPad"
+fi
 
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 APP="$ROOT/dist/OpenPad.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp "$BIN_DIR/OpenPad" "$APP/Contents/MacOS/OpenPad"
+cp "$BIN" "$APP/Contents/MacOS/OpenPad"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
-
-if [[ ! -f "$ROOT/Resources/AppIcon.png" ]]; then
-  swift "$ROOT/scripts/make-icon.swift" "$ROOT/Resources/AppIcon.png"
-fi
 
 ICONSET="$ROOT/dist/AppIcon.iconset"
 rm -rf "$ICONSET"

@@ -10,13 +10,13 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+      - uses: dtolnay/rust-toolchain@stable
       - name: Run unit tests
-        run: swift test
+        run: cargo test --locked
       - name: Build OpenPad.app
         run: bash scripts/bundle-app.sh
       - name: Confirm app bundle
         run: |
           test -d dist/OpenPad.app
           test -x dist/OpenPad.app/Contents/MacOS/OpenPad
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' dist/OpenPad.app/Contents/Info.plist | grep -x 'app.openpad.OpenPad'

@@ -67,11 +67,10 @@ jobs:
           git rev-parse HEAD
           git describe --tags --exact-match
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Run unit tests
-        run: swift test -Xswiftc -warnings-as-errors
+        run: cargo test --locked
 
       - name: Build app, DMG, zip, and checksums
         run: MAKE_DMG=1 bash scripts/bundle-app.sh
@@ -105,7 +104,7 @@ jobs:
           xattr -cr /Applications/OpenPad.app
           ```
 
-          4. Open OpenPad from Applications. The main window opens automatically. Hold **Right Option** (configurable) to turn the trackpad into the control pad.
+          4. Open OpenPad from Applications. Use the menu bar extra to open the settings window. Hold **Right Option** (configurable) to turn the trackpad into the control pad.
 
           **OpenPad.app.zip** is the same app bundle if you prefer a zip. Verify downloads with **SHA256SUMS.txt**.
 
