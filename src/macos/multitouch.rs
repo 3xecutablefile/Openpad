@@ -66,7 +66,7 @@ pub fn set_handler(handler: Box<dyn Fn(TrackpadFrame) + Send>) {
 
 pub fn start() -> Result<(), &'static str> {
     unsafe {
-        if LIBRARY.is_some() {
+        if (*std::ptr::addr_of!(LIBRARY)).is_some() {
             return Ok(());
         }
         let library = load().ok_or("MultitouchSupport unavailable")?;
@@ -95,16 +95,16 @@ pub fn start() -> Result<(), &'static str> {
             (library.register)(*device, contact_callback);
             (library.start)(*device, 0);
         }
-        DEVICES = devices;
-        LIBRARY = Some(library);
+        *std::ptr::addr_of_mut!(DEVICES) = devices;
+        *std::ptr::addr_of_mut!(LIBRARY) = Some(library);
         Ok(())
     }
 }
 
 pub fn stop() {
     unsafe {
-        if let Some(library) = LIBRARY.as_ref() {
-            for device in DEVICES.iter() {
+        if let Some(library) = (*std::ptr::addr_of!(LIBRARY)).as_ref() {
+            for device in (*std::ptr::addr_of!(DEVICES)).iter() {
                 if let Some(unregister) = library.unregister {
                     unregister(*device, contact_callback);
                 }
@@ -113,8 +113,8 @@ pub fn stop() {
                 }
             }
         }
-        DEVICES.clear();
-        LIBRARY = None;
+        (*std::ptr::addr_of_mut!(DEVICES)).clear();
+        *std::ptr::addr_of_mut!(LIBRARY) = None;
     }
 }
 

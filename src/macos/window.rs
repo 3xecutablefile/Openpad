@@ -3,7 +3,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSFont, NSTextField,
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSTextField,
     NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
@@ -174,6 +174,9 @@ impl SettingsWindow {
             12.0,
         );
         self.button(mtm, x, y, "Pause / Resume", sel!(togglePaused:));
+        if !snap.permission {
+            self.label(mtm, x, y, crate::macos::permissions::guidance(), 12.0);
+        }
         self.button(mtm, x, y, "Request Permission", sel!(requestPermission:));
         self.button(mtm, x, y, "Recheck Permission", sel!(recheckPermission:));
         self.button(mtm, x, y, "Test Play/Pause", sel!(testPlayPause:));
@@ -335,7 +338,7 @@ impl SettingsWindow {
     }
 }
 
-struct HandlerIvars;
+pub struct HandlerIvars;
 
 define_class!(
     #[unsafe(super(NSObject))]
