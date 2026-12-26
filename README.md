@@ -12,7 +12,9 @@
   <img src="docs/openpad-zones.svg" alt="OpenPad trackpad zones: left brightness slider, right volume slider, one centered top Play/Pause button, middle draw pad, and optional bottom slider while Right Option is held" width="880">
 </p>
 
-OpenPad is a native, MIT-licensed macOS app written in Rust. It stays event-driven on `CFRunLoop`: no polling timers, no SwiftUI, no WebView. Hold **Right Option** (configurable) and a MacBook trackpad or Magic Trackpad turns into sliders, buttons, and a draw pad. Two-finger gestures always pass through to macOS.
+OpenPad is a native, MIT-licensed macOS app written in Rust. It is part of the modular **OpenSuite** ecosystem alongside [Ghostbar Superbuffed](https://github.com/3xecutablefile/ghostbar-superbuffed). It stays event-driven on `CFRunLoop`: no SwiftUI, no WebView. Hold **Right Option** (configurable) and a MacBook trackpad or Magic Trackpad turns into sliders, buttons, and a draw pad. Two-finger gestures always pass through to macOS.
+
+Optional **Edge & Corner Gestures** can stay on while the pad is idle: slide an outer edge for volume, brightness, keyboard light, or media, and double-tap a corner for a shortcut. Those gestures stay quiet while the hold-to-pad mode is active.
 
 ## Download
 
@@ -32,10 +34,11 @@ Requires macOS 14+ and a built-in or Magic Trackpad.
 
 ## Performance
 
-- **Idle:** 0% CPU target. Modifier and pointer events pass through the HID event tap with no allocation. Raw trackpad frames are ignored until the pad is engaged.
+- **Idle:** 0% CPU target. Modifier and pointer events pass through the HID event tap with no allocation. Raw trackpad frames are ignored until the pad is engaged, unless optional Edge & Corner Gestures are enabled.
 - **HUD:** The overlay is ordered out and unrendered while the pad is inactive.
 - **Settings:** The AppKit window is built only when you open it from the menu bar.
-- **Release binary:** `opt-level = "z"`, LTO, one codegen unit, stripped, `panic = "abort"`.
+- **Updates:** OpenPad checks the latest GitHub Release once at launch, from **Check for Updates…**, and on a six-hour `NSTimer`. There is no idle polling loop.
+- **Release binary:** `opt-level = "z"`, LTO, one codegen unit, stripped, `panic = "unwind"`.
 
 ## The 4-zone pad
 
@@ -50,6 +53,23 @@ Requires macOS 14+ and a built-in or Magic Trackpad.
 Any zone can be disabled. A disabled zone behaves like a normal trackpad.
 
 Slider bindings: Volume, Display Brightness, Keyboard Brightness, Scroll, Zoom, Switch Apps, Switch Tabs, Switch Desktops, Undo/Redo, Media Scrub, or a custom Up/Down action pair.
+
+## Edge & Corner Gestures
+
+This mode is off until you enable it from the menu bar or **Open OpenPad… → Edge & Corners**.
+
+| Gesture | Default |
+| --- | --- |
+| Slide the **right** edge | System volume |
+| Slide the **left** edge | Display brightness |
+| Slide the **top** edge | Keyboard backlight |
+| Slide the **bottom** edge | Media scrub (left/right arrow fallback) |
+| Double-tap **top-left** | Mission Control |
+| Double-tap **top-right** | Mute |
+| Double-tap **bottom-left** | Lock Screen |
+| Double-tap **bottom-right** | Spotlight |
+
+A tap or click that starts on an edge still behaves like a normal trackpad. Only a slide that begins in the thin edge strip captures the pointer. Edge width, sensitivity, and corner actions are configurable. While Right Option (or the chosen trigger) is held, OpenPad uses the 4-zone pad and ignores these always-on gestures.
 
 ## 21 presets
 
@@ -105,8 +125,9 @@ Choose **Open OpenPad…** in the menu bar to open a native AppKit window:
 - **Zones & Actions** — enable zones, bind sliders, and edit the top button (shortcuts, apps, URLs, media, shell).
 - **Presets** — starter profiles, the full layout catalog, and custom presets.
 - **Shapes / Layouts & Apps** — built-in shapes and per-app layout rules.
+- **Edge & Corners** — enable always-on edge sliders, change edge width and sensitivity, and cycle corner double-tap actions.
 - **Trigger & Appearance** — hold vs toggle, freeze cursor while active, haptics, HUD, Launch at Login, Dock vs menu-bar-only.
-- **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, permission, and event-tap status.
+- **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, permission, event-tap status, and **Check for Updates…**.
 
 ## Use it
 
@@ -133,11 +154,13 @@ The core crate never talks to hardware. Tests drive `PadEngine` with recorded fr
 
 Raw contacts come from Apple's private `MultitouchSupport.framework` via `dlopen` / `dlsym`, the usual open-source path for normalized `(0…1, 0…1)` coordinates. A macOS update can change that framework. The App Store does not allow it.
 
-Settings live in `~/Library/Application Support/OpenPad/settings.json`. Touches are used as they arrive and are not stored.
+Settings live in `~/Library/Application Support/OpenPad/settings.json`. If `~/.config/opensuite/config.json` exists, OpenPad overlays the shared OpenSuite keys and otherwise keeps its local settings. Touches are used as they arrive and are not stored.
+
+Every push to `main` publishes a GitHub Release with `OpenPad.app.zip`, `OpenPad.dmg`, and `SHA256SUMS.txt`. The in-app updater downloads those assets, checks the zip against `SHA256SUMS.txt`, and replaces the installed app.
 
 ## Privacy
 
-No network code. OpenPad watches modifier keys and trackpad contacts, not typed text. Layouts, shapes, and settings stay on the Mac unless you export JSON yourself.
+OpenPad watches modifier keys and trackpad contacts, not typed text. Layouts, shapes, and settings stay on the Mac unless you export JSON yourself. Update checks contact GitHub Releases for `3xecutablefile/Openpad` and do not send trackpad data.
 
 ## License
 
@@ -145,4 +168,4 @@ MIT. See [LICENSE](LICENSE).
 
 The $1 Unistroke Recognizer is from Wobbrock, Wilson, and Li (UIST 2007). This repo contains an independent implementation of that published algorithm.
 
-OpenPad is an independent open-source project.
+OpenPad is part of the modular OpenSuite ecosystem from [3xecutablefile](https://github.com/3xecutablefile), alongside [Ghostbar Superbuffed](https://github.com/3xecutablefile/ghostbar-superbuffed).

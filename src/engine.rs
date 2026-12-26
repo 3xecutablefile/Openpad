@@ -1,6 +1,7 @@
 use crate::action::PadAction;
 use crate::binding::SliderBinding;
 use crate::button_row::ButtonRow;
+use crate::edge::EdgeCornerEngine;
 use crate::geometry::{GeometryMath, PadPoint};
 use crate::hud::HUDState;
 use crate::layout::{AppSettings, HUDMode, PadLayout, SliderSlot};
@@ -51,6 +52,7 @@ pub struct PadEngine {
     last_raw_slider_axis: Option<f64>,
     last_slider_zone: PadZone,
     session_dirty: bool,
+    edge: EdgeCornerEngine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,6 +81,7 @@ impl Default for PadEngine {
 
 impl PadEngine {
     pub fn new(settings: AppSettings) -> Self {
+        let edge = EdgeCornerEngine::new(settings.edge_gestures.clone(), settings.haptics_enabled);
         Self {
             settings,
             trigger_held: false,
@@ -97,6 +100,7 @@ impl PadEngine {
             last_raw_slider_axis: None,
             last_slider_zone: PadZone::None,
             session_dirty: false,
+            edge,
         }
     }
 
@@ -106,6 +110,8 @@ impl PadEngine {
     }
 
     pub fn update_settings(&mut self, settings: AppSettings) {
+        self.edge
+            .update_settings(settings.edge_gestures.clone(), settings.haptics_enabled);
         self.settings = settings;
         self.reset_session();
     }
@@ -114,6 +120,7 @@ impl PadEngine {
         self.settings.paused = paused;
         if paused {
             self.reset_session();
+            self.edge.reset();
         }
     }
 
@@ -123,6 +130,7 @@ impl PadEngine {
 
     pub fn set_trigger_held(&mut self, held: bool) -> PadEngineOutput {
         self.trigger_held = held;
+        self.edge.reset();
         if !held {
             let output = self.finish_gesture_if_needed();
             self.reset_session();
@@ -138,15 +146,44 @@ impl PadEngine {
         output
     }
 
+    pub fn cancel_edge_gesture(&mut self) -> PadEngineOutput {
+        self.edge.reset();
+        let output = PadEngineOutput::default();
+        self.last_output = output.clone();
+        output
+    }
+
     pub fn handle_frame(&mut self, frame: &TrackpadFrame) -> PadEngineOutput {
-        if self.settings.paused || !self.trigger_held {
+        if self.settings.paused {
             if self.session_dirty {
                 self.reset_session();
             }
+            self.edge.reset();
             let output = PadEngineOutput::default();
             self.last_output = output.clone();
             return output;
         }
+        if !self.trigger_held {
+            if self.session_dirty {
+                self.reset_session();
+            }
+            if self.settings.edge_gestures.enabled {
+                let edge = self.edge.handle_frame(frame);
+                let output = PadEngineOutput {
+                    suppress_pointer: edge.suppress_pointer,
+                    haptic_tick: edge.haptic_tick,
+                    actions: edge.actions,
+                    hud: edge.hud,
+                };
+                self.last_output = output.clone();
+                return output;
+            }
+            self.edge.reset();
+            let output = PadEngineOutput::default();
+            self.last_output = output.clone();
+            return output;
+        }
+        self.edge.reset();
 
         let mut touching = [TrackpadTouch::new(0, 0.0, 0.0); 8];
         let mut count = 0usize;
@@ -167,7 +204,10 @@ impl PadEngine {
             return output;
         }
 
-        let Some(finger) = touching.get(..count).and_then(|slice| slice.first().copied()) else {
+        let Some(finger) = touching
+            .get(..count)
+            .and_then(|slice| slice.first().copied())
+        else {
             let output = self.finish_gesture_if_needed();
             self.last_output = output.clone();
             return output;
@@ -222,14 +262,17 @@ impl PadEngine {
                 }
                 let key = PadZoneKey::from_zone(zone);
                 let clutching = self.last_slider_zone == zone
-                    && key.and_then(|key| self.slider_virtual_axis.get(&key).copied()).is_some()
+                    && key
+                        .and_then(|key| self.slider_virtual_axis.get(&key).copied())
+                        .is_some()
                     && self.virtual_finger.is_some();
                 self.slider = SliderEngine::new(slot.configuration);
                 let raw_axis = slider_axis(zone, point);
                 self.last_raw_slider_axis = Some(raw_axis);
                 self.last_raw_finger = Some(point);
                 if clutching {
-                    if let Some(preserved) = key.and_then(|key| self.slider_virtual_axis.get(&key).copied())
+                    if let Some(preserved) =
+                        key.and_then(|key| self.slider_virtual_axis.get(&key).copied())
                     {
                         self.slider.begin(preserved);
                     }
@@ -270,8 +313,8 @@ impl PadEngine {
                 );
                 self.last_settled_button_index = self.hovered_button_index;
                 let mut output = self.button_output(&layout, point, false);
-                output.haptic_tick =
-                    (zone_changed || self.hovered_button_index.is_some()) && self.settings.haptics_enabled;
+                output.haptic_tick = (zone_changed || self.hovered_button_index.is_some())
+                    && self.settings.haptics_enabled;
                 output
             }
             PadZone::MiddleDraw => {
@@ -304,7 +347,8 @@ impl PadEngine {
                 let previous_virtual = key
                     .and_then(|key| self.slider_virtual_axis.get(&key).copied())
                     .unwrap_or(raw_axis);
-                let virtual_axis = GeometryMath::clamp(previous_virtual + (raw_axis - previous_raw));
+                let virtual_axis =
+                    GeometryMath::clamp(previous_virtual + (raw_axis - previous_raw));
                 if let Some(key) = key {
                     self.slider_virtual_axis.insert(key, virtual_axis);
                 }
@@ -346,7 +390,9 @@ impl PadEngine {
                 }
                 self.last_settled_button_index = self.hovered_button_index;
                 let mut output = self.button_output(&layout, point, false);
-                if self.hovered_button_index != previous_button && self.hovered_button_index.is_some() {
+                if self.hovered_button_index != previous_button
+                    && self.hovered_button_index.is_some()
+                {
                     output.haptic_tick = self.settings.haptics_enabled;
                 }
                 output
@@ -388,7 +434,8 @@ impl PadEngine {
                         });
                         hud.hovered_symbol = button.symbol_name.clone();
                         hud.hovered_button_index = Some(index);
-                        hud.confirmation_flash = button.is_enabled && button.action != PadAction::None;
+                        hud.confirmation_flash =
+                            button.is_enabled && button.action != PadAction::None;
                         let actions = if button.is_enabled {
                             vec![button.action.clone()]
                         } else {
@@ -419,9 +466,11 @@ impl PadEngine {
                 } else {
                     layout.shapes.clone()
                 };
-                if let Some(matched) =
-                    ShapeLibrary::match_stroke(&self.stroke, &shapes, self.settings.recognition_threshold)
-                {
+                if let Some(matched) = ShapeLibrary::match_stroke(
+                    &self.stroke,
+                    &shapes,
+                    self.settings.recognition_threshold,
+                ) {
                     let mut hud = self.hud_for_idle("");
                     hud.title = matched.shape.name.clone();
                     hud.subtitle = matched.shape.action.display_name();
@@ -560,7 +609,12 @@ impl PadEngine {
         }
     }
 
-    fn draw_output(&self, layout: &PadLayout, finger: PadPoint, matched: Option<&str>) -> PadEngineOutput {
+    fn draw_output(
+        &self,
+        layout: &PadLayout,
+        finger: PadPoint,
+        matched: Option<&str>,
+    ) -> PadEngineOutput {
         let mut hud = HUDState {
             is_visible: self.settings.hud_mode != HUDMode::Off,
             mode: self.settings.hud_mode,

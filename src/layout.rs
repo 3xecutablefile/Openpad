@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use crate::binding::SliderBinding;
 use crate::button_row::{ButtonRow, PadButton};
+use crate::edge::EdgeGestureSettings;
 use crate::gui_support::{CloseWindowBehavior, CustomPreset, TriggerMode};
 use crate::modifier::ModifierKey;
 use crate::shape::{ShapeDefinition, ShapeLibrary};
@@ -59,8 +60,10 @@ impl PadLayout {
     }
 
     pub fn default_buttons() -> Vec<PadButton> {
-        vec![PadButton::new("Play/Pause", crate::action::PadAction::PlayPause)
-            .with_symbol("playpause.fill")]
+        vec![
+            PadButton::new("Play/Pause", crate::action::PadAction::PlayPause)
+                .with_symbol("playpause.fill"),
+        ]
     }
 
     pub fn slider(&self, zone: PadZone) -> Option<&SliderSlot> {
@@ -136,7 +139,11 @@ pub struct AppLayoutRule {
 }
 
 impl AppLayoutRule {
-    pub fn new(bundle_identifier: impl Into<String>, app_name: impl Into<String>, layout_id: Uuid) -> Self {
+    pub fn new(
+        bundle_identifier: impl Into<String>,
+        app_name: impl Into<String>,
+        layout_id: Uuid,
+    ) -> Self {
         Self {
             id: Uuid::new_v4(),
             bundle_identifier: bundle_identifier.into(),
@@ -206,10 +213,16 @@ pub struct AppSettings {
     pub hud_scale: f64,
     pub custom_presets: Vec<CustomPreset>,
     pub freeze_cursor_while_active: bool,
+    pub edge_gestures: EdgeGestureSettings,
+    pub check_for_updates: bool,
 }
 
 impl AppSettings {
-    pub fn new(default_layout_id: Uuid, layouts: Vec<PadLayout>, app_rules: Vec<AppLayoutRule>) -> Self {
+    pub fn new(
+        default_layout_id: Uuid,
+        layouts: Vec<PadLayout>,
+        app_rules: Vec<AppLayoutRule>,
+    ) -> Self {
         Self {
             trigger_key: ModifierKey::RightOption,
             launch_at_login: false,
@@ -228,6 +241,8 @@ impl AppSettings {
             hud_scale: 1.0,
             custom_presets: Vec::new(),
             freeze_cursor_while_active: true,
+            edge_gestures: EdgeGestureSettings::default(),
+            check_for_updates: true,
         }
     }
 
@@ -238,7 +253,11 @@ impl AppSettings {
                 .iter()
                 .find(|rule| rule.bundle_identifier == bundle_identifier)
             {
-                if let Some(layout) = self.layouts.iter().find(|layout| layout.id == rule.layout_id) {
+                if let Some(layout) = self
+                    .layouts
+                    .iter()
+                    .find(|layout| layout.id == rule.layout_id)
+                {
                     return layout.clone();
                 }
             }
@@ -279,6 +298,8 @@ impl<'de> Deserialize<'de> for AppSettings {
             hud_scale: Option<f64>,
             custom_presets: Option<Vec<CustomPreset>>,
             freeze_cursor_while_active: Option<bool>,
+            edge_gestures: Option<EdgeGestureSettings>,
+            check_for_updates: Option<bool>,
         }
         let raw = Raw::deserialize(deserializer)?;
         let layouts = raw.layouts.unwrap_or_default();
@@ -310,6 +331,8 @@ impl<'de> Deserialize<'de> for AppSettings {
             hud_scale: raw.hud_scale.unwrap_or(1.0).clamp(0.7, 1.6),
             custom_presets: raw.custom_presets.unwrap_or_default(),
             freeze_cursor_while_active: raw.freeze_cursor_while_active.unwrap_or(true),
+            edge_gestures: raw.edge_gestures.unwrap_or_default().clamped(),
+            check_for_updates: raw.check_for_updates.unwrap_or(true),
         })
     }
 }

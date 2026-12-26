@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 pub static PAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub static EDGE_LISTEN: AtomicBool = AtomicBool::new(false);
+pub static EDGE_SLIDE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 type DeviceRef = *mut c_void;
 type ContactCallback = extern "C" fn(DeviceRef, *mut c_void, i32, f64, i32) -> i32;
@@ -127,8 +129,8 @@ extern "C" fn contact_callback(
     timestamp: f64,
     _frame: i32,
 ) -> i32 {
-    // Idle hot path: ignore raw frames unless the pad is engaged.
-    if !PAD_ACTIVE.load(Ordering::Relaxed) {
+    // Idle hot path: ignore raw frames unless the pad or edge gestures need them.
+    if !PAD_ACTIVE.load(Ordering::Relaxed) && !EDGE_LISTEN.load(Ordering::Relaxed) {
         return 0;
     }
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -180,16 +182,32 @@ unsafe fn load() -> Option<Library> {
     if handle.is_null() {
         return None;
     }
-    let register = dlsym(handle, CString::new("MTRegisterContactFrameCallback").ok()?.as_ptr());
+    let register = dlsym(
+        handle,
+        CString::new("MTRegisterContactFrameCallback")
+            .ok()?
+            .as_ptr(),
+    );
     let start = dlsym(handle, CString::new("MTDeviceStart").ok()?.as_ptr());
     if register.is_null() || start.is_null() {
         return None;
     }
     Some(Library {
-        create_list: transmute_opt(dlsym(handle, CString::new("MTDeviceCreateList").ok()?.as_ptr())),
-        create_default: transmute_opt(dlsym(handle, CString::new("MTDeviceCreateDefault").ok()?.as_ptr())),
+        create_list: transmute_opt(dlsym(
+            handle,
+            CString::new("MTDeviceCreateList").ok()?.as_ptr(),
+        )),
+        create_default: transmute_opt(dlsym(
+            handle,
+            CString::new("MTDeviceCreateDefault").ok()?.as_ptr(),
+        )),
         register: std::mem::transmute(register),
-        unregister: transmute_opt(dlsym(handle, CString::new("MTUnregisterContactFrameCallback").ok()?.as_ptr())),
+        unregister: transmute_opt(dlsym(
+            handle,
+            CString::new("MTUnregisterContactFrameCallback")
+                .ok()?
+                .as_ptr(),
+        )),
         start: std::mem::transmute(start),
         stop: transmute_opt(dlsym(handle, CString::new("MTDeviceStop").ok()?.as_ptr())),
     })

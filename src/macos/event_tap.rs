@@ -1,4 +1,4 @@
-use crate::macos::multitouch::PAD_ACTIVE;
+use crate::macos::multitouch::{EDGE_SLIDE_ACTIVE, PAD_ACTIVE};
 use openpad_core::{CursorFreezeLogic, PointerDecision};
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Mutex, Once};
@@ -307,7 +307,9 @@ fn callback_inner(
     }
     if kind == KEY_DOWN {
         let key = unsafe { CGEventGetIntegerValueField(event, KEYCODE_FIELD) };
-        if key == 53 && PAD_ACTIVE.load(Ordering::Relaxed) {
+        if key == 53
+            && (PAD_ACTIVE.load(Ordering::Relaxed) || EDGE_SLIDE_ACTIVE.load(Ordering::Relaxed))
+        {
             unsafe {
                 if let Some(handler) = ON_ESCAPE {
                     handler();
@@ -318,14 +320,16 @@ fn callback_inner(
         return event;
     }
 
-    if !PAD_ACTIVE.load(Ordering::Relaxed) {
+    let pad_active = PAD_ACTIVE.load(Ordering::Relaxed);
+    let edge_slide = EDGE_SLIDE_ACTIVE.load(Ordering::Relaxed);
+    if !pad_active && !edge_slide {
         return event;
     }
 
     let decision = PointerDecision::decide(
         true,
-        SHOULD_FREEZE.load(Ordering::Relaxed),
-        ENGINE_SUPPRESS.load(Ordering::Relaxed),
+        SHOULD_FREEZE.load(Ordering::Relaxed) || edge_slide,
+        ENGINE_SUPPRESS.load(Ordering::Relaxed) || edge_slide,
     );
     if is_pointer_event(kind) {
         match decision {
