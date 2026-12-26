@@ -5,18 +5,21 @@ pub mod binding;
 pub mod button_row;
 pub mod codec;
 pub mod cursor_freeze;
+pub mod edge;
 pub mod engine;
 pub mod geometry;
 pub mod gui_support;
 pub mod hud;
 pub mod layout;
 pub mod modifier;
+pub mod opensuite;
 pub mod panic_log;
 pub mod presets;
 pub mod shape;
 pub mod slider;
 pub mod trackpad;
 pub mod unistroke;
+pub mod update;
 pub mod zone;
 
 pub use action::{ActionCatalog, ActionCatalogItem, ActionCategory, PadAction, ShortcutModifiers};
@@ -24,6 +27,10 @@ pub use binding::{SliderBinding, SliderEdge};
 pub use button_row::{ButtonRow, PadButton};
 pub use codec::{ConfigArchiveError, LayoutCodec};
 pub use cursor_freeze::{CursorFreezeLogic, EventTapPreference, PointerDecision};
+pub use edge::{
+    next_corner_action, EdgeCornerEngine, EdgeEngineOutput, EdgeGestureSettings, EdgeHitTester,
+    EdgeRegion,
+};
 pub use engine::{PadEngine, PadEngineOutput};
 pub use geometry::{GeometryMath, PadPoint, PadRect};
 pub use gui_support::{
@@ -31,10 +38,9 @@ pub use gui_support::{
     CustomPresetLibrary, ShortcutFormatting, TriggerGate, TriggerMode, URLValidation,
 };
 pub use hud::HUDState;
-pub use layout::{
-    AppLayoutRule, AppSettings, HUDMode, HUDPosition, PadLayout, SliderSlot,
-};
+pub use layout::{AppLayoutRule, AppSettings, HUDMode, HUDPosition, PadLayout, SliderSlot};
 pub use modifier::ModifierKey;
+pub use opensuite::OpenSuiteConfig;
 pub use panic_log::{
     format_caught_panic, format_panic, login_service_available, should_sync_login_item_on_launch,
 };
@@ -43,4 +49,5 @@ pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
 pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};
 pub use trackpad::{MockTrackpadInputProvider, TrackpadFrame, TrackpadTouch};
 pub use unistroke::{RecognitionResult, UnistrokeRecognizer, UnistrokeTemplate};
+pub use update::{ReleaseInfo, UpdateCatalog, UpdateError};
 pub use zone::{PadZone, ZoneEnablement, ZoneHitTester, ZoneMetrics};

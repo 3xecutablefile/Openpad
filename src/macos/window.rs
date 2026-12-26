@@ -1,23 +1,24 @@
 use crate::macos::app;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{class, define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 #[allow(unused_imports)]
 use objc2::DefinedClass;
+use objc2::{class, define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSTextField,
     NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use openpad_core::{
-    ActionCatalog, HUDMode, ModifierKey, PadAction, PresetCatalog, SliderBinding,
+    ActionCatalog, EdgeRegion, HUDMode, ModifierKey, PadAction, PresetCatalog, SliderBinding,
     TriggerMode,
 };
 use std::cell::RefCell;
 
-const SECTIONS: [&str; 7] = [
+const SECTIONS: [&str; 8] = [
     "Overview",
     "Zones & Actions",
+    "Edge & Corners",
     "Presets",
     "Shapes",
     "Layouts & Apps",
@@ -45,7 +46,9 @@ pub fn is_visible() -> bool {
 }
 
 pub fn show() {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     app.activate();
@@ -72,7 +75,9 @@ pub fn refresh_if_visible() {
 }
 
 pub fn apply_close_policy(menu_bar_only: bool) {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     if is_visible() {
         return;
     }
@@ -139,10 +144,11 @@ impl SettingsWindow {
         match self.section {
             0 => self.build_overview(mtm, x, &mut y),
             1 => self.build_zones(mtm, x, &mut y),
-            2 => self.build_presets(mtm, x, &mut y),
-            3 => self.build_shapes(mtm, x, &mut y),
-            4 => self.build_layouts(mtm, x, &mut y),
-            5 => self.build_appearance(mtm, x, &mut y),
+            2 => self.build_edges(mtm, x, &mut y),
+            3 => self.build_presets(mtm, x, &mut y),
+            4 => self.build_shapes(mtm, x, &mut y),
+            5 => self.build_layouts(mtm, x, &mut y),
+            6 => self.build_appearance(mtm, x, &mut y),
             _ => self.build_backup(mtm, x, &mut y),
         }
     }
@@ -170,9 +176,17 @@ impl SettingsWindow {
             y,
             &format!(
                 "Permission: {}    Event tap: {}    Trackpad: {}    Layout: {}",
-                if snap.permission { "Granted" } else { "Not granted" },
+                if snap.permission {
+                    "Granted"
+                } else {
+                    "Not granted"
+                },
                 if snap.tap { "Live" } else { "Inactive" },
-                if snap.trackpad { "Connected" } else { "Missing" },
+                if snap.trackpad {
+                    "Connected"
+                } else {
+                    "Missing"
+                },
                 snap.layout_name
             ),
             12.0,
@@ -184,7 +198,97 @@ impl SettingsWindow {
         self.button(mtm, x, y, "Request Permission", sel!(requestPermission:));
         self.button(mtm, x, y, "Recheck Permission", sel!(recheckPermission:));
         self.button(mtm, x, y, "Test Play/Pause", sel!(testPlayPause:));
-        self.label(mtm, x, y, "Default top bar: one centered Play/Pause button.", 12.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            "Default top bar: one centered Play/Pause button.",
+            12.0,
+        );
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Edge & corner gestures: {}    Updates: {}",
+                if snap.edge_enabled { "On" } else { "Off" },
+                if snap.check_for_updates { "On" } else { "Off" }
+            ),
+            12.0,
+        );
+    }
+
+    fn build_edges(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
+        let snap = app::snapshot();
+        self.label(mtm, x, y, "Edge & Corners", 20.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            "Optional always-on gestures. They stay quiet while the hold-to-pad mode is active.",
+            12.0,
+        );
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Enabled: {}    Edge width: {:.2}    Sensitivity: {:.2}",
+                if snap.edge_enabled { "On" } else { "Off" },
+                snap.edge_width,
+                snap.edge_sensitivity
+            ),
+            12.0,
+        );
+        self.label(
+            mtm,
+            x,
+            y,
+            "Right edge: Volume    Left: Brightness    Top: Keyboard light    Bottom: Media scrub",
+            12.0,
+        );
+        self.label(
+            mtm,
+            x,
+            y,
+            &format!(
+                "Corners — TL: {}   TR: {}   BL: {}   BR: {}",
+                snap.corner_top_left,
+                snap.corner_top_right,
+                snap.corner_bottom_left,
+                snap.corner_bottom_right
+            ),
+            12.0,
+        );
+        self.button(
+            mtm,
+            x,
+            y,
+            "Toggle Edge & Corner Gestures",
+            sel!(toggleEdges:),
+        );
+        self.button(mtm, x, y, "Narrow Edge Zone", sel!(edgeWidthDown:));
+        self.button(mtm, x, y, "Widen Edge Zone", sel!(edgeWidthUp:));
+        self.button(mtm, x, y, "Lower Sensitivity", sel!(edgeSensDown:));
+        self.button(mtm, x, y, "Raise Sensitivity", sel!(edgeSensUp:));
+        self.button(mtm, x, y, "Cycle Top-Left Corner", sel!(cycleTopLeft:));
+        self.button(mtm, x, y, "Cycle Top-Right Corner", sel!(cycleTopRight:));
+        self.button(
+            mtm,
+            x,
+            y,
+            "Cycle Bottom-Left Corner",
+            sel!(cycleBottomLeft:),
+        );
+        self.button(
+            mtm,
+            x,
+            y,
+            "Cycle Bottom-Right Corner",
+            sel!(cycleBottomRight:),
+        );
+        self.button(mtm, x, y, "Toggle Update Checks", sel!(toggleUpdates:));
+        self.button(mtm, x, y, "Check for Updates…", sel!(checkUpdates:));
     }
 
     fn build_zones(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
@@ -196,7 +300,11 @@ impl SettingsWindow {
             y,
             &format!(
                 "Left: {}   Right: {}   Bottom: {}   Top: {}   Draw: {}",
-                snap.left_binding, snap.right_binding, snap.bottom_binding, snap.top_button, snap.draw
+                snap.left_binding,
+                snap.right_binding,
+                snap.bottom_binding,
+                snap.top_button,
+                snap.draw
             ),
             12.0,
         );
@@ -208,18 +316,44 @@ impl SettingsWindow {
         self.button(mtm, x, y, "Left Slider: Volume", sel!(leftVolume:));
         self.button(mtm, x, y, "Left Slider: Brightness", sel!(leftBrightness:));
         self.button(mtm, x, y, "Right Slider: Volume", sel!(rightVolume:));
-        self.button(mtm, x, y, "Right Slider: Brightness", sel!(rightBrightness:));
+        self.button(
+            mtm,
+            x,
+            y,
+            "Right Slider: Brightness",
+            sel!(rightBrightness:),
+        );
         self.button(mtm, x, y, "Top Button: Play/Pause", sel!(buttonPlay:));
-        self.button(mtm, x, y, "Top Button: Mission Control", sel!(buttonMission:));
+        self.button(
+            mtm,
+            x,
+            y,
+            "Top Button: Mission Control",
+            sel!(buttonMission:),
+        );
         self.button(mtm, x, y, "Add Top Button", sel!(addButton:));
-        self.label(mtm, x, y, "Actions include shortcuts, apps, URLs, media, and shell commands.", 12.0);
-        let titles: Vec<_> = ActionCatalog::items().into_iter().take(8).map(|item| item.title).collect();
+        self.label(
+            mtm,
+            x,
+            y,
+            "Actions include shortcuts, apps, URLs, media, and shell commands.",
+            12.0,
+        );
+        let titles: Vec<_> = ActionCatalog::items()
+            .into_iter()
+            .take(8)
+            .map(|item| item.title)
+            .collect();
         self.label(mtm, x, y, &format!("Catalog: {}", titles.join(", ")), 11.0);
     }
 
     fn build_presets(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
         self.label(mtm, x, y, "Presets", 20.0);
-        for (index, preset) in PresetCatalog::STARTER.iter().chain(PresetCatalog::ALL.iter()).enumerate() {
+        for (index, preset) in PresetCatalog::STARTER
+            .iter()
+            .chain(PresetCatalog::ALL.iter())
+            .enumerate()
+        {
             let button = NSButton::initWithFrame(
                 NSButton::alloc(mtm),
                 NSRect::new(NSPoint::new(x, *y - 28.0), NSSize::new(280.0, 26.0)),
@@ -235,7 +369,13 @@ impl SettingsWindow {
             self.content.addSubview(&button);
             *y -= 30.0;
         }
-        self.button(mtm, x, y, "Save Current as Custom Preset", sel!(saveCustom:));
+        self.button(
+            mtm,
+            x,
+            y,
+            "Save Current as Custom Preset",
+            sel!(saveCustom:),
+        );
     }
 
     fn build_shapes(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
@@ -256,7 +396,13 @@ impl SettingsWindow {
         let snap = app::snapshot();
         self.label(mtm, x, y, "Layouts & Apps", 20.0);
         self.label(mtm, x, y, &snap.rules, 12.0);
-        self.label(mtm, x, y, "OpenPad switches layouts when the frontmost app changes.", 12.0);
+        self.label(
+            mtm,
+            x,
+            y,
+            "OpenPad switches layouts when the frontmost app changes.",
+            12.0,
+        );
     }
 
     fn build_appearance(&self, mtm: MainThreadMarker, x: f64, y: &mut f64) {
@@ -268,16 +414,17 @@ impl SettingsWindow {
             y,
             &format!(
                 "Trigger: {}    Mode: {}    Freeze cursor: {}    HUD: {}    Login: {}    Close: {}",
-                snap.trigger_name,
-                snap.trigger_mode,
-                snap.freeze,
-                snap.hud,
-                snap.login,
-                snap.close
+                snap.trigger_name, snap.trigger_mode, snap.freeze, snap.hud, snap.login, snap.close
             ),
             12.0,
         );
-        self.button(mtm, x, y, "Trigger: Right Option", sel!(triggerRightOption:));
+        self.button(
+            mtm,
+            x,
+            y,
+            "Trigger: Right Option",
+            sel!(triggerRightOption:),
+        );
         self.button(mtm, x, y, "Trigger: Fn / Globe", sel!(triggerFn:));
         self.button(mtm, x, y, "Mode: Hold", sel!(modeHold:));
         self.button(mtm, x, y, "Mode: Toggle", sel!(modeToggle:));
@@ -298,13 +445,19 @@ impl SettingsWindow {
             x,
             y,
             &format!(
-                "Version 0.3.0    Memory: {:.1} MB    Permission: {}    Event tap: {}",
+                "Version {}    Memory: {:.1} MB    Permission: {}    Event tap: {}",
+                snap.version,
                 snap.memory_mb,
-                if snap.permission { "Granted" } else { "Not granted" },
+                if snap.permission {
+                    "Granted"
+                } else {
+                    "Not granted"
+                },
                 if snap.tap { "Live" } else { "Inactive" }
             ),
             12.0,
         );
+        self.button(mtm, x, y, "Check for Updates…", sel!(checkUpdates:));
         self.button(mtm, x, y, "Export Config", sel!(exportConfig:));
         self.button(mtm, x, y, "Import Config", sel!(importConfig:));
         self.button(mtm, x, y, "Reset to Defaults", sel!(resetDefaults:));
@@ -322,7 +475,8 @@ impl SettingsWindow {
         field.setBordered(false);
         field.setDrawsBackground(false);
         unsafe {
-            let font: Option<Retained<AnyObject>> = msg_send![class!(NSFont), systemFontOfSize: size];
+            let font: Option<Retained<AnyObject>> =
+                msg_send![class!(NSFont), systemFontOfSize: size];
             if let Some(font) = font {
                 let _: () = msg_send![&field, setFont: &*font];
             }
@@ -331,7 +485,14 @@ impl SettingsWindow {
         *y -= 26.0;
     }
 
-    fn button(&self, mtm: MainThreadMarker, x: f64, y: &mut f64, title: &str, action: objc2::runtime::Sel) {
+    fn button(
+        &self,
+        mtm: MainThreadMarker,
+        x: f64,
+        y: &mut f64,
+        title: &str,
+        action: objc2::runtime::Sel,
+    ) {
         let button = NSButton::initWithFrame(
             NSButton::alloc(mtm),
             NSRect::new(NSPoint::new(x, *y - 28.0), NSSize::new(260.0, 26.0)),
@@ -412,6 +573,29 @@ define_class!(
         #[unsafe(method(addButton:))]
         fn add_button(&self, _sender: &NSButton) { crate::macos::safety::guard("addButton", app::add_button); }
 
+        #[unsafe(method(toggleEdges:))]
+        fn toggle_edges(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleEdges", app::toggle_edge_gestures); }
+        #[unsafe(method(edgeWidthDown:))]
+        fn edge_width_down(&self, _sender: &NSButton) { crate::macos::safety::guard("edgeWidthDown", || app::nudge_edge_width(-0.01)); }
+        #[unsafe(method(edgeWidthUp:))]
+        fn edge_width_up(&self, _sender: &NSButton) { crate::macos::safety::guard("edgeWidthUp", || app::nudge_edge_width(0.01)); }
+        #[unsafe(method(edgeSensDown:))]
+        fn edge_sens_down(&self, _sender: &NSButton) { crate::macos::safety::guard("edgeSensDown", || app::nudge_edge_sensitivity(-0.25)); }
+        #[unsafe(method(edgeSensUp:))]
+        fn edge_sens_up(&self, _sender: &NSButton) { crate::macos::safety::guard("edgeSensUp", || app::nudge_edge_sensitivity(0.25)); }
+        #[unsafe(method(cycleTopLeft:))]
+        fn cycle_top_left(&self, _sender: &NSButton) { crate::macos::safety::guard("cycleTopLeft", || app::cycle_corner(EdgeRegion::TopLeft)); }
+        #[unsafe(method(cycleTopRight:))]
+        fn cycle_top_right(&self, _sender: &NSButton) { crate::macos::safety::guard("cycleTopRight", || app::cycle_corner(EdgeRegion::TopRight)); }
+        #[unsafe(method(cycleBottomLeft:))]
+        fn cycle_bottom_left(&self, _sender: &NSButton) { crate::macos::safety::guard("cycleBottomLeft", || app::cycle_corner(EdgeRegion::BottomLeft)); }
+        #[unsafe(method(cycleBottomRight:))]
+        fn cycle_bottom_right(&self, _sender: &NSButton) { crate::macos::safety::guard("cycleBottomRight", || app::cycle_corner(EdgeRegion::BottomRight)); }
+        #[unsafe(method(toggleUpdates:))]
+        fn toggle_updates(&self, _sender: &NSButton) { crate::macos::safety::guard("toggleUpdates", app::toggle_update_checks); }
+        #[unsafe(method(checkUpdates:))]
+        fn check_updates(&self, _sender: &NSButton) { crate::macos::safety::guard("checkUpdates", app::check_for_updates); }
+
         #[unsafe(method(applyPreset:))]
         fn apply_preset(&self, sender: &NSButton) { let index = sender.tag() as usize; crate::macos::safety::guard("applyPreset", || app::apply_preset_index(index)); }
         #[unsafe(method(saveCustom:))]
@@ -467,6 +651,23 @@ define_class!(
         fn menu_pause(&self, _sender: &AnyObject) {
             crate::macos::safety::guard("menuPause", app::toggle_paused);
         }
+        #[unsafe(method(menuToggleEdges:))]
+        fn menu_toggle_edges(&self, _sender: &AnyObject) {
+            crate::macos::safety::guard("menuToggleEdges", app::toggle_edge_gestures);
+        }
+        #[unsafe(method(menuCheckUpdates:))]
+        fn menu_check_updates(&self, _sender: &AnyObject) {
+            crate::macos::safety::guard("menuCheckUpdates", app::check_for_updates);
+        }
+        #[unsafe(method(checkUpdatesTimer:))]
+        fn check_updates_timer(&self, _timer: &AnyObject) {
+            crate::macos::safety::guard("checkUpdatesTimer", || {
+                let snap = app::snapshot();
+                if snap.check_for_updates {
+                    app::check_for_updates_silent();
+                }
+            });
+        }
     }
 );
 
@@ -488,7 +689,8 @@ fn handler(mtm: MainThreadMarker) -> Option<&'static GuiHandler> {
             *slot = Some(GuiHandler::new(mtm));
         }
         // Safety: retained for the process lifetime on the main thread.
-        slot.as_ref().map(|handler| unsafe { &*Retained::as_ptr(handler) })
+        slot.as_ref()
+            .map(|handler| unsafe { &*Retained::as_ptr(handler) })
     })
 }
 

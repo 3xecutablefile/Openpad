@@ -2,12 +2,11 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (example: v1.0.0). Leave blank to use the tag that triggered this run."
+        description: "Optional release tag (example: v0.4.0). Leave blank to compute the next version."
         required: false
         type: string
 
@@ -15,57 +14,66 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
+    if: github.event_name != 'push' || github.event.deleted == false
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Resolve release tag
+      - name: Compute the next release version
         id: meta
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
           set -euo pipefail
-          tag="${INPUT_TAG:-}"
-          if [[ -z "$tag" ]]; then
-            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-              tag="${GITHUB_REF_NAME}"
-            else
-              echo "workflow_dispatch requires a v* tag input when the run is not already on a tag." >&2
-              exit 1
-            fi
-          fi
-          if [[ ! "$tag" =~ ^v[0-9A-Za-z._-]+$ ]]; then
-            echo "Tag must match v* (got: ${tag})" >&2
-            exit 1
-          fi
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-
-      - name: Check out the release tag
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
-        run: |
-          set -euo pipefail
           git fetch --tags --force origin
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            git checkout --detach "refs/tags/${TAG}"
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            git tag "${TAG}"
-            git push origin "refs/tags/${TAG}"
-            git checkout --detach "refs/tags/${TAG}"
-          else
-            echo "Tag ${TAG} was not found." >&2
-            exit 1
-          fi
-          git rev-parse HEAD
-          git describe --tags --exact-match
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          def parse(tag: str):
+              match = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)", tag.strip())
+              if not match:
+                  return None
+              return tuple(int(part) for part in match.groups())
+
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          if input_tag:
+              if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", input_tag):
+                  raise SystemExit(f"Tag must look like v1.2.3 (got: {input_tag})")
+              version = input_tag[1:]
+              tag = input_tag
+          else:
+              tags = subprocess.check_output(["git", "tag", "--list", "v*"], text=True).split()
+              parsed = [item for item in (parse(tag) for tag in tags) if item]
+              cargo = open("Cargo.toml", encoding="utf-8").read()
+              cargo_match = re.search(r'^version\s*=\s*"([^"]+)"', cargo, re.M)
+              cargo_version = parse(cargo_match.group(1) if cargo_match else "0.0.0") or (0, 0, 0)
+              latest = max(parsed) if parsed else (0, 0, 0)
+              if cargo_version > latest:
+                  next_version = cargo_version
+              else:
+                  next_version = (latest[0], latest[1], latest[2] + 1)
+              version = "{}.{}.{}".format(*next_version)
+              tag = f"v{version}"
+
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          existing = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"], capture_output=True, text=True)
+          if existing.returncode == 0:
+              tagged = subprocess.check_output(["git", "rev-list", "-n", "1", tag], text=True).strip()
+              if tagged != head:
+                  raise SystemExit(f"Tag {tag} already points at {tagged}, not {head}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version={version}\n")
+          print(f"Release {tag}")
+          PY
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -73,6 +81,9 @@ jobs:
         run: cargo test --locked
 
       - name: Build app, DMG, zip, and checksums
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: MAKE_DMG=1 bash scripts/bundle-app.sh
 
       - name: Verify release artifacts
@@ -83,6 +94,7 @@ jobs:
           test -f dist/OpenPad.dmg
           test -f dist/OpenPad.app.zip
           test -f dist/SHA256SUMS.txt
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/OpenPad.app/Contents/Info.plist | grep -x '${{ steps.meta.outputs.version }}'
           ls -lh dist/OpenPad.dmg dist/OpenPad.app.zip dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
           (
@@ -104,9 +116,9 @@ jobs:
           xattr -cr /Applications/OpenPad.app
           ```
 
-          4. Open OpenPad from Applications. Use the menu bar extra to open the settings window. Hold **Right Option** (configurable) to turn the trackpad into the control pad.
+          4. Open OpenPad from Applications. The menu bar extra stays available; choose **Open OpenPad…** to open the settings window. Hold **Right Option** (configurable) to turn the trackpad into the control pad.
 
-          **OpenPad.app.zip** is the same app bundle if you prefer a zip. Verify downloads with **SHA256SUMS.txt**.
+          **OpenPad.app.zip** is the same app bundle if you prefer a zip. Verify downloads with **SHA256SUMS.txt**. Installed copies can check for updates from the menu bar.
 
           Requires macOS 14 or later and a built-in or Magic Trackpad.
           EOF
@@ -117,6 +129,12 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            git tag "${TAG}"
+            git push origin "refs/tags/${TAG}"
+          fi
           assets=(dist/OpenPad.dmg dist/OpenPad.app.zip dist/SHA256SUMS.txt)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "OpenPad ${TAG}" --notes-file dist/RELEASE_NOTES.md

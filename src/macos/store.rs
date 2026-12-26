@@ -1,4 +1,4 @@
-use openpad_core::{AppSettings, LayoutCodec, PresetCatalog};
+use openpad_core::{AppSettings, LayoutCodec, OpenSuiteConfig, PresetCatalog};
 use std::fs;
 use std::path::PathBuf;
 
@@ -12,10 +12,12 @@ pub fn file_path() -> PathBuf {
 }
 
 pub fn load() -> AppSettings {
-    match fs::read(file_path()) {
-        Ok(data) => LayoutCodec::import_settings(&data).unwrap_or_else(|_| PresetCatalog::factory_settings()),
+    let local = match fs::read(file_path()) {
+        Ok(data) => LayoutCodec::import_settings(&data)
+            .unwrap_or_else(|_| PresetCatalog::factory_settings()),
         Err(_) => PresetCatalog::factory_settings(),
-    }
+    };
+    OpenSuiteConfig::merge_from_path(&local, OpenSuiteConfig::default_path())
 }
 
 pub fn save(settings: &AppSettings) {
