@@ -269,6 +269,6 @@ fn post_media_key_edge(key: i32, down: bool) {
                 let _: () = msg_send![cg, post: 0u32]; // kCGHIDEventTap
             }
         }
-        let _ = NSEvent::class();
+        let _ = NSEvent::mouseLocation();
     }
 }

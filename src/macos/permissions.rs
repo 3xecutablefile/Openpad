@@ -37,9 +37,8 @@ pub fn open_system_settings() {
             }
         }
     }
-    if let Some(url) = NSURL::fileURLWithPath(ns_string!("/System/Applications/System Settings.app")) {
-        let _ = workspace.openURL(&url);
-    }
+    let url = NSURL::fileURLWithPath(ns_string!("/System/Applications/System Settings.app"));
+    let _ = workspace.openURL(&url);
 }
 
 pub fn guidance() -> &'static str {

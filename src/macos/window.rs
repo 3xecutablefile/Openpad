@@ -8,7 +8,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use openpad_core::{
-    ActionCatalog, CloseWindowBehavior, HUDMode, ModifierKey, PadAction, PresetCatalog, SliderBinding,
+    ActionCatalog, HUDMode, ModifierKey, PadAction, PresetCatalog, SliderBinding,
     TriggerMode,
 };
 use std::cell::RefCell;
@@ -85,16 +85,18 @@ pub fn apply_close_policy(menu_bar_only: bool) {
 impl SettingsWindow {
     fn create(mtm: MainThreadMarker) -> Self {
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(960.0, 640.0));
-        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            rect,
-            NSWindowStyleMask::Titled
-                | NSWindowStyleMask::Closable
-                | NSWindowStyleMask::Miniaturizable
-                | NSWindowStyleMask::Resizable,
-            NSBackingStoreType::Buffered,
-            false,
-        );
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                rect,
+                NSWindowStyleMask::Titled
+                    | NSWindowStyleMask::Closable
+                    | NSWindowStyleMask::Miniaturizable
+                    | NSWindowStyleMask::Resizable,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
         window.setTitle(&NSString::from_str("OpenPad"));
         window.center();
         let content = NSView::initWithFrame(NSView::alloc(mtm), rect);
@@ -109,7 +111,7 @@ impl SettingsWindow {
     fn rebuild(&mut self) {
         let mtm = self.content.mtm();
         let bounds = self.content.bounds();
-        self.content.setSubviews(&objc2_foundation::NSArray::new(mtm));
+        self.content.setSubviews(&objc2_foundation::NSArray::new());
 
         for (index, title) in SECTIONS.iter().enumerate() {
             let button = NSButton::initWithFrame(
@@ -314,7 +316,6 @@ impl SettingsWindow {
             let font: Retained<AnyObject> = msg_send![class!(NSFont), systemFontOfSize: size];
             let _: () = msg_send![&field, setFont: &*font];
         }
-        let _ = NSFont::class();
         self.content.addSubview(&field);
         *y -= 26.0;
     }

@@ -222,12 +222,14 @@ fn add_menu_item(
     action: objc2::runtime::Sel,
     handler: &AnyObject,
 ) {
-    let item = NSMenuItem::initWithTitle_action_keyEquivalent(
-        NSMenuItem::alloc(mtm),
-        &NSString::from_str(title),
-        Some(action),
-        ns_string!(""),
-    );
+    let item = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str(title),
+            Some(action),
+            ns_string!(""),
+        )
+    };
     unsafe { item.setTarget(Some(handler)) };
     menu.addItem(&item);
 }

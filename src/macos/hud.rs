@@ -1,6 +1,6 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{class, msg_send, MainThreadMarker, MainThreadOnly};
+use objc2::{class, msg_send, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSPanel, NSScreen, NSView, NSWindowCollectionBehavior,
     NSWindowStyleMask,
@@ -106,7 +106,7 @@ fn draw_hud(view: &NSView, state: &HUDState) {
         view.setNeedsDisplay(true);
         let bounds = view.bounds();
         let image: Retained<objc2_app_kit::NSImage> = msg_send![
-            objc2_app_kit::NSImage::alloc(view.mtm()),
+            objc2_app_kit::NSImage::alloc(),
             initWithSize: bounds.size
         ];
         let _: () = msg_send![&image, lockFocus];
@@ -197,7 +197,8 @@ fn draw_hud(view: &NSView, state: &HUDState) {
             initWithFrame: bounds
         ];
         let _: () = msg_send![&image_view, setImage: &*image];
-        view.setSubviews(&objc2_foundation::NSArray::from_slice(&[&*image_view]));
+        let image_view_as_view: &NSView = &image_view;
+        view.addSubview(image_view_as_view);
     }
 }
 
@@ -226,10 +227,12 @@ fn draw_text(text: &str, x: f64, y: f64, size: f64, bold: bool) {
             msg_send![class!(NSFont), systemFontOfSize: size]
         };
         let color = NSColor::whiteColor();
-        let dict: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionaryWithObjects: objc2_foundation::NSArray::from_slice(&[&*font, &*color]), forKeys: objc2_foundation::NSArray::from_slice(&[
-            NSString::from_str("NSFont").as_ref(),
-            NSString::from_str("NSColor").as_ref()
-        ])];
+        let objects = objc2_foundation::NSArray::from_slice(&[&*font, &*color]);
+        let keys = objc2_foundation::NSArray::from_slice(&[
+            &*NSString::from_str("NSFont"),
+            &*NSString::from_str("NSColor"),
+        ]);
+        let dict: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionaryWithObjects: &*objects, forKeys: &*keys];
         let _: () = msg_send![&string, drawAtPoint: NSPoint::new(x, y), withAttributes: &*dict];
     }
 }
