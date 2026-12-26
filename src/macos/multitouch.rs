@@ -61,7 +61,9 @@ static mut DEVICES: Vec<DeviceRef> = Vec::new();
 static FRAME_TX: Mutex<Option<Box<dyn Fn(TrackpadFrame) + Send>>> = Mutex::new(None);
 
 pub fn set_handler(handler: Box<dyn Fn(TrackpadFrame) + Send>) {
-    *FRAME_TX.lock().unwrap() = Some(handler);
+    if let Ok(mut slot) = FRAME_TX.lock() {
+        *slot = Some(handler);
+    }
 }
 
 pub fn start() -> Result<(), &'static str> {

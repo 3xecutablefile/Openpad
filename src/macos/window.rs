@@ -126,7 +126,9 @@ impl SettingsWindow {
             button.setTitle(&NSString::from_str(title));
             button.setTag(index as isize);
             unsafe {
-                button.setTarget(Some(handler(mtm)));
+                if let Some(target) = handler(mtm) {
+                    button.setTarget(Some(target));
+                }
                 button.setAction(Some(sel!(selectSection:)));
             }
             self.content.addSubview(&button);
@@ -225,7 +227,9 @@ impl SettingsWindow {
             button.setTitle(&NSString::from_str(preset.name));
             button.setTag(index as isize);
             unsafe {
-                button.setTarget(Some(handler(mtm)));
+                if let Some(target) = handler(mtm) {
+                    button.setTarget(Some(target));
+                }
                 button.setAction(Some(sel!(applyPreset:)));
             }
             self.content.addSubview(&button);
@@ -318,8 +322,10 @@ impl SettingsWindow {
         field.setBordered(false);
         field.setDrawsBackground(false);
         unsafe {
-            let font: Retained<AnyObject> = msg_send![class!(NSFont), systemFontOfSize: size];
-            let _: () = msg_send![&field, setFont: &*font];
+            let font: Option<Retained<AnyObject>> = msg_send![class!(NSFont), systemFontOfSize: size];
+            if let Some(font) = font {
+                let _: () = msg_send![&field, setFont: &*font];
+            }
         }
         self.content.addSubview(&field);
         *y -= 26.0;
@@ -332,7 +338,9 @@ impl SettingsWindow {
         );
         button.setTitle(&NSString::from_str(title));
         unsafe {
-            button.setTarget(Some(handler(mtm)));
+            if let Some(target) = handler(mtm) {
+                button.setTarget(Some(target));
+            }
             button.setAction(Some(action));
         }
         self.content.addSubview(&button);
@@ -462,23 +470,23 @@ thread_local! {
     static HANDLER: RefCell<Option<Retained<GuiHandler>>> = const { RefCell::new(None) };
 }
 
-fn handler(mtm: MainThreadMarker) -> &'static GuiHandler {
+fn handler(mtm: MainThreadMarker) -> Option<&'static GuiHandler> {
     HANDLER.with(|cell| {
-        let mut slot = cell.borrow_mut();
+        let mut slot = cell.try_borrow_mut().ok()?;
         if slot.is_none() {
             *slot = Some(GuiHandler::new(mtm));
         }
         // Safety: retained for the process lifetime on the main thread.
-        unsafe { &*Retained::as_ptr(slot.as_ref().unwrap()) }
+        slot.as_ref().map(|handler| unsafe { &*Retained::as_ptr(handler) })
     })
 }
 
-pub fn gui_handler(mtm: MainThreadMarker) -> Retained<GuiHandler> {
+pub fn gui_handler(mtm: MainThreadMarker) -> Option<Retained<GuiHandler>> {
     HANDLER.with(|cell| {
-        let mut slot = cell.borrow_mut();
+        let mut slot = cell.try_borrow_mut().ok()?;
         if slot.is_none() {
             *slot = Some(GuiHandler::new(mtm));
         }
-        slot.as_ref().unwrap().clone()
+        slot.as_ref().cloned()
     })
 }

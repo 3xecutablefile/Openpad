@@ -70,18 +70,27 @@ struct AppState {
 }
 
 pub fn run() {
-    let mtm = MainThreadMarker::new().expect("OpenPad must start on the main thread");
+    let Some(mtm) = MainThreadMarker::new() else {
+        eprintln!("OpenPad must start on the main thread");
+        return;
+    };
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     let delegate = AppDelegate::new(mtm);
     app.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*delegate)));
-    // Keep the delegate alive for the process lifetime.
+    // NSApplication holds the delegate weakly.
     std::mem::forget(delegate);
     app.run();
 }
 
 fn with_state<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
-    STATE.with(|cell| cell.borrow_mut().as_mut().map(f))
+    STATE.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut slot) => slot.as_mut().map(f),
+        Err(_) => {
+            eprintln!("OpenPad: skipped re-entrant state access");
+            None
+        }
+    })
 }
 
 pub fn snapshot() -> Snapshot {
@@ -171,22 +180,26 @@ fn start_runtime(mtm: MainThreadMarker) {
     let mut gate = TriggerGate::new(settings.trigger_mode);
     gate.mode = settings.trigger_mode;
     STATE.with(|cell| {
-        *cell.borrow_mut() = Some(AppState {
-            settings,
-            engine,
-            gate,
-            log: ActivityLog::default(),
-            permission: permissions::is_trusted(),
-            trackpad: false,
-            hud: HUDState::hidden(),
-            status_item: None,
-        });
+        if let Ok(mut slot) = cell.try_borrow_mut() {
+            *slot = Some(AppState {
+                settings,
+                engine,
+                gate,
+                log: ActivityLog::default(),
+                permission: permissions::is_trusted(),
+                trackpad: false,
+                hud: HUDState::hidden(),
+                status_item: None,
+            });
+        }
     });
 
     event_tap::set_callbacks(on_flags, on_escape);
     event_tap::start();
     multitouch::set_handler(Box::new(|frame| {
-        *PENDING_FRAME.lock().unwrap() = Some(frame);
+        if let Ok(mut slot) = PENDING_FRAME.lock() {
+            *slot = Some(frame);
+        }
         dispatch_main();
     }));
     let trackpad_ok = multitouch::start().is_ok();
@@ -209,10 +222,11 @@ fn install_status_item(state: &mut AppState, mtm: MainThreadMarker) {
         button.setTitle(ns_string!("OpenPad"));
     }
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("OpenPad"));
-    let handler = window::gui_handler(mtm);
-    add_menu_item(&menu, mtm, "Open OpenPad…", sel!(openWindow:), &handler);
-    add_menu_item(&menu, mtm, "Pause / Resume", sel!(menuPause:), &handler);
-    add_menu_item(&menu, mtm, "Quit OpenPad", sel!(quitApp:), &handler);
+    if let Some(handler) = window::gui_handler(mtm) {
+        add_menu_item(&menu, mtm, "Open OpenPad…", sel!(openWindow:), &handler);
+        add_menu_item(&menu, mtm, "Pause / Resume", sel!(menuPause:), &handler);
+        add_menu_item(&menu, mtm, "Quit OpenPad", sel!(quitApp:), &handler);
+    }
     item.setMenu(Some(&menu));
     state.status_item = Some(item);
 }
@@ -237,35 +251,49 @@ fn add_menu_item(
 }
 
 fn observe_workspace() {
+    let Some(observer) = AppDelegate::shared_observer() else {
+        eprintln!("OpenPad: could not create workspace observer");
+        return;
+    };
     unsafe {
-        let center: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
-        let note_center: Retained<AnyObject> = msg_send![&center, notificationCenter];
-        let observer = AppDelegate::shared_observer();
-        let _: () = msg_send![
-            &note_center,
-            addObserver: &*observer,
-            selector: sel!(appActivated:),
-            name: ns_string!("NSWorkspaceDidActivateApplicationNotification"),
-            object: std::ptr::null::<AnyObject>()
-        ];
-        let dist: Retained<AnyObject> = msg_send![class!(NSDistributedNotificationCenter), defaultCenter];
-        let _: () = msg_send![
-            &dist,
-            addObserver: &*observer,
-            selector: sel!(accessibilityChanged:),
-            name: ns_string!("com.apple.accessibility.api"),
-            object: std::ptr::null::<AnyObject>()
-        ];
+        let center: Option<Retained<AnyObject>> = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if let Some(center) = center {
+            let note_center: Option<Retained<AnyObject>> = msg_send![&center, notificationCenter];
+            if let Some(note_center) = note_center {
+                let _: () = msg_send![
+                    &note_center,
+                    addObserver: &*observer,
+                    selector: sel!(appActivated:),
+                    name: ns_string!("NSWorkspaceDidActivateApplicationNotification"),
+                    object: std::ptr::null::<AnyObject>()
+                ];
+            }
+        }
+        let dist: Option<Retained<AnyObject>> =
+            msg_send![class!(NSDistributedNotificationCenter), defaultCenter];
+        if let Some(dist) = dist {
+            let _: () = msg_send![
+                &dist,
+                addObserver: &*observer,
+                selector: sel!(accessibilityChanged:),
+                name: ns_string!("com.apple.accessibility.api"),
+                object: std::ptr::null::<AnyObject>()
+            ];
+        }
     }
 }
 
 fn on_flags(flags: u64) {
-    *PENDING_FLAGS.lock().unwrap() = Some(flags);
+    if let Ok(mut slot) = PENDING_FLAGS.lock() {
+        *slot = Some(flags);
+    }
     handle_pending();
 }
 
 fn on_escape() {
-    *PENDING_ESCAPE.lock().unwrap() = true;
+    if let Ok(mut slot) = PENDING_ESCAPE.lock() {
+        *slot = true;
+    }
     handle_pending();
 }
 
@@ -284,13 +312,18 @@ extern "C" fn main_drain(_: *mut std::ffi::c_void) {
 }
 
 fn handle_pending() {
-    if let Some(flags) = PENDING_FLAGS.lock().unwrap().take() {
+    if let Some(flags) = PENDING_FLAGS.lock().ok().and_then(|mut slot| slot.take()) {
         with_state(|state| handle_flags(state, flags));
     }
-    if std::mem::take(&mut *PENDING_ESCAPE.lock().unwrap()) {
+    let escape = PENDING_ESCAPE
+        .lock()
+        .ok()
+        .map(|mut slot| std::mem::take(&mut *slot))
+        .unwrap_or(false);
+    if escape {
         with_state(deactivate_from_escape);
     }
-    if let Some(frame) = PENDING_FRAME.lock().unwrap().take() {
+    if let Some(frame) = PENDING_FRAME.lock().ok().and_then(|mut slot| slot.take()) {
         with_state(|state| {
             let output = state.engine.handle_frame(&frame);
             apply_output(state, output);
@@ -543,19 +576,35 @@ pub fn clear_log() {
 
 fn haptic() {
     unsafe {
-        let manager: Retained<AnyObject> = msg_send![class!(NSHapticFeedbackManager), defaultPerformer];
+        let manager: Option<Retained<AnyObject>> = msg_send![class!(NSHapticFeedbackManager), defaultPerformer];
+        let Some(manager) = manager else { return };
         let _: () = msg_send![&manager, performFeedbackPattern: 1isize, performanceTime: 0usize];
     }
 }
 
 fn set_launch_at_login(enabled: bool) {
-    unsafe {
-        let service: Retained<AnyObject> = msg_send![class!(SMAppService), mainApp];
-        if enabled {
-            let _: bool = msg_send![&service, registerAndReturnError: std::ptr::null_mut::<AnyObject>()];
+    let Some(class) = objc2::runtime::AnyClass::get(c"SMAppService") else {
+        eprintln!("OpenPad: SMAppService is unavailable");
+        return;
+    };
+    let result = objc2::exception::catch(|| unsafe {
+        let service: Option<Retained<AnyObject>> = msg_send![class, mainApp];
+        let Some(service) = service else {
+            eprintln!("OpenPad: SMAppService.mainApp returned nil");
+            return;
+        };
+        let mut error: *mut AnyObject = std::ptr::null_mut();
+        let ok: bool = if enabled {
+            msg_send![&service, registerAndReturnError: &mut error]
         } else {
-            let _: bool = msg_send![&service, unregisterAndReturnError: std::ptr::null_mut::<AnyObject>()];
+            msg_send![&service, unregisterAndReturnError: &mut error]
+        };
+        if !ok {
+            eprintln!("OpenPad: launch-at-login update failed");
         }
+    });
+    if result.is_err() {
+        eprintln!("OpenPad: SMAppService raised an exception");
     }
 }
 
@@ -576,7 +625,9 @@ define_class!(
     unsafe impl NSApplicationDelegate for AppDelegate {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
-            start_runtime(self.mtm());
+            if let Err(_) = objc2::exception::catch(|| start_runtime(self.mtm())) {
+                eprintln!("OpenPad: launch raised an Objective-C exception");
+            }
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
@@ -640,13 +691,14 @@ impl AppDelegate {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn shared_observer() -> Retained<AppDelegate> {
+    fn shared_observer() -> Option<Retained<AppDelegate>> {
+        let mtm = MainThreadMarker::new()?;
         OBSERVER.with(|cell| {
-            let mut slot = cell.borrow_mut();
+            let mut slot = cell.try_borrow_mut().ok()?;
             if slot.is_none() {
-                *slot = Some(AppDelegate::new(MainThreadMarker::new().unwrap()));
+                *slot = Some(AppDelegate::new(mtm));
             }
-            slot.as_ref().unwrap().clone()
+            slot.as_ref().cloned()
         })
     }
 }

@@ -192,7 +192,11 @@ fn freeze_state() -> std::sync::MutexGuard<'static, CursorFreezeLogic> {
     FREEZE_INIT.call_once(|| unsafe {
         FREEZE_CELL = Box::into_raw(Box::new(Mutex::new(CursorFreezeLogic::new())));
     });
-    unsafe { (*FREEZE_CELL).lock().unwrap() }
+    unsafe {
+        (*FREEZE_CELL)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 fn current_location() -> (f64, f64) {
