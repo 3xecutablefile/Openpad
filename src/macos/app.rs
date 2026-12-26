@@ -740,19 +740,22 @@ extern "C" {
 }
 
 fn schedule_update_timer(mtm: MainThreadMarker) {
-    let Some(handler) = window::gui_handler(mtm) else {
-        return;
-    };
-    unsafe {
-        let _: Option<Retained<AnyObject>> = msg_send![
-            class!(NSTimer),
-            scheduledTimerWithTimeInterval: 21600.0f64,
-            target: &*handler,
-            selector: sel!(checkUpdatesTimer:),
-            userInfo: std::ptr::null::<AnyObject>(),
-            repeats: true
-        ];
-    }
+    crate::macos::safety::guard("scheduleUpdateTimer", || {
+        let Some(handler) = window::gui_handler(mtm) else {
+            return;
+        };
+        unsafe {
+            let timer_class = class!(NSTimer);
+            let _: Option<Retained<AnyObject>> = msg_send![
+                timer_class,
+                scheduledTimerWithTimeInterval: 21600.0f64,
+                target: &*handler,
+                selector: sel!(checkUpdatesTimer:),
+                userInfo: std::ptr::null::<AnyObject>(),
+                repeats: true
+            ];
+        }
+    });
 }
 
 fn resident_mb() -> f64 {

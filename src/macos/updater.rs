@@ -1,7 +1,7 @@
 use crate::macos::safety;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{class, msg_send, MainThreadMarker};
+use objc2::{class, msg_send, sel, MainThreadMarker};
 use objc2_foundation::{ns_string, NSString};
 use openpad_core::{UpdateCatalog, UpdateError};
 use std::fs;
@@ -213,17 +213,14 @@ fn bundle_version() -> Option<String> {
     unsafe {
         let bundle: Option<Retained<AnyObject>> = msg_send![class!(NSBundle), mainBundle];
         let bundle = bundle?;
-        let info: *mut AnyObject = msg_send![&bundle, infoDictionary];
-        if info.is_null() {
+        if !bundle.respondsToSelector(sel!(infoDictionary)) {
             return None;
         }
-        let value: *mut NSString =
-            msg_send![info, objectForKey: ns_string!("CFBundleShortVersionString")];
-        if value.is_null() {
-            None
-        } else {
-            Some((*value).to_string())
-        }
+        let info: Option<Retained<AnyObject>> = msg_send![&bundle, infoDictionary];
+        let info = info?;
+        let value: Option<Retained<NSString>> =
+            msg_send![&info, objectForKey: ns_string!("CFBundleShortVersionString")];
+        value.map(|value| value.to_string())
     }
 }
 
@@ -231,11 +228,11 @@ fn current_bundle() -> Option<PathBuf> {
     unsafe {
         let bundle: Option<Retained<AnyObject>> = msg_send![class!(NSBundle), mainBundle];
         let bundle = bundle?;
-        let path: *mut NSString = msg_send![&bundle, bundlePath];
-        if path.is_null() {
+        if !bundle.respondsToSelector(sel!(bundlePath)) {
             return None;
         }
-        let bundle_path = PathBuf::from((*path).to_string());
+        let path: Option<Retained<NSString>> = msg_send![&bundle, bundlePath];
+        let bundle_path = PathBuf::from(path?.to_string());
         if bundle_path.extension().and_then(|ext| ext.to_str()) == Some("app") {
             Some(bundle_path)
         } else {
@@ -268,7 +265,8 @@ fn alert_choice(title: &str, message: &str, primary: &str, secondary: Option<&st
 }
 
 fn dispatch_main(work: impl FnOnce() + Send + 'static) {
-    let boxed = Box::new(work);
+    // Double-box so dispatch_async_f can carry a thin pointer to a trait object.
+    let boxed: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(work));
     unsafe {
         dispatch_async_f(
             std::ptr::addr_of!(_dispatch_main_q) as *mut std::ffi::c_void,
