@@ -1,7 +1,9 @@
 use crate::macos::app;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{class, define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{class, define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+#[allow(unused_imports)]
+use objc2::DefinedClass;
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSTextField,
     NSView, NSWindow, NSWindowStyleMask,

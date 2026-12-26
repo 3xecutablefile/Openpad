@@ -7,7 +7,9 @@ use crate::macos::store;
 use crate::macos::window;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{class, define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{class, define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+#[allow(unused_imports)]
+use objc2::DefinedClass;
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSMenu, NSMenuItem,
     NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWorkspace,
@@ -269,7 +271,11 @@ fn on_escape() {
 
 fn dispatch_main() {
     unsafe {
-        dispatch_async_f(dispatch_get_main_queue(), std::ptr::null_mut(), Some(main_drain));
+        dispatch_async_f(
+            std::ptr::addr_of!(_dispatch_main_q) as *mut std::ffi::c_void,
+            std::ptr::null_mut(),
+            Some(main_drain),
+        );
     }
 }
 
@@ -651,7 +657,7 @@ thread_local! {
 
 #[link(name = "System", kind = "dylib")]
 extern "C" {
-    fn dispatch_get_main_queue() -> *mut std::ffi::c_void;
+    static _dispatch_main_q: std::ffi::c_void;
     fn dispatch_async_f(
         queue: *mut std::ffi::c_void,
         context: *mut std::ffi::c_void,
