@@ -15,6 +15,7 @@ pub mod modifier;
 pub mod opensuite;
 pub mod panic_log;
 pub mod presets;
+pub mod scroll;
 pub mod shape;
 pub mod slider;
 pub mod trackpad;
@@ -46,6 +47,7 @@ pub use panic_log::{
     format_caught_panic, format_panic, login_service_available, should_sync_login_item_on_launch,
 };
 pub use presets::{LayoutPreset, PresetCatalog};
+pub use scroll::{ScrollEngine, ScrollTick};
 pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
 pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};
 pub use trackpad::{MockTrackpadInputProvider, TrackpadFrame, TrackpadTouch};

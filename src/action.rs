@@ -109,6 +109,10 @@ pub enum PadAction {
         key_code: u16,
         modifiers: ShortcutModifiers,
     },
+    Scroll {
+        dx: f64,
+        dy: f64,
+    },
     TypeText(String),
     RunShortcut(String),
     RunShellCommand(String),
@@ -166,6 +170,7 @@ impl PadAction {
                     crate::gui_support::ShortcutFormatting::display(*key_code, *modifiers)
                 )
             }
+            Self::Scroll { .. } => "Scroll".into(),
             Self::TypeText(text) => {
                 let clipped = if text.chars().count() > 24 {
                     format!("{}…", text.chars().take(24).collect::<String>())
@@ -256,6 +261,12 @@ struct KeyboardShortcutPayload {
     modifiers: ShortcutModifiers,
 }
 
+#[derive(Serialize, Deserialize)]
+struct ScrollPayload {
+    dx: f64,
+    dy: f64,
+}
+
 impl Serialize for PadAction {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(Some(1))?;
@@ -335,6 +346,9 @@ impl Serialize for PadAction {
             }
             Self::RunShellCommand(command) => {
                 map.serialize_entry("runShellCommand", &Underscore0 { value: command })?
+            }
+            Self::Scroll { dx, dy } => {
+                map.serialize_entry("scroll", &ScrollPayload { dx: *dx, dy: *dy })?
             }
         }
         map.end()
@@ -527,6 +541,13 @@ impl<'de> Deserialize<'de> for PadAction {
                     }
                     "runShellCommand" => {
                         PadAction::RunShellCommand(map.next_value::<Underscore0<String>>()?.value)
+                    }
+                    "scroll" => {
+                        let payload: ScrollPayload = map.next_value()?;
+                        PadAction::Scroll {
+                            dx: payload.dx,
+                            dy: payload.dy,
+                        }
                     }
                     other => return Err(de::Error::unknown_variant(other, &["playPause"])),
                 };

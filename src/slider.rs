@@ -25,6 +25,10 @@ impl SliderConfiguration {
             invert,
         }
     }
+
+    pub fn sensitivity(&self) -> f64 {
+        (0.04 / self.step_size.max(0.005)).clamp(0.25, 4.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

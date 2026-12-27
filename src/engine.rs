@@ -6,6 +6,7 @@ use crate::geometry::{GeometryMath, PadPoint};
 use crate::hud::HUDState;
 use crate::layout::{AppSettings, HUDMode, PadLayout, SliderSlot};
 use crate::presets::PresetCatalog;
+use crate::scroll::ScrollEngine;
 use crate::shape::ShapeLibrary;
 use crate::slider::{SliderEngine, SliderUpdate};
 use crate::trackpad::{TrackpadFrame, TrackpadTouch};
@@ -29,6 +30,7 @@ pub struct PadEngine {
     pub frontmost_bundle_identifier: Option<String>,
     pub last_output: PadEngineOutput,
     slider: SliderEngine,
+    scroll: ScrollEngine,
     active_zone: PadZone,
     stroke: Vec<PadPoint>,
     hovered_button_index: Option<usize>,
@@ -78,6 +80,7 @@ impl PadEngine {
             frontmost_bundle_identifier: None,
             last_output: PadEngineOutput::default(),
             slider: SliderEngine::default(),
+            scroll: ScrollEngine::default(),
             active_zone: PadZone::None,
             stroke: Vec::new(),
             hovered_button_index: None,
@@ -219,19 +222,19 @@ impl PadEngine {
 
         if self.captured_finger_id.is_none() {
             self.captured_finger_id = Some(finger.id);
-            return self.begin_gesture(finger);
+            return self.begin_gesture(finger, frame.timestamp);
         }
 
         if self.captured_finger_id != Some(finger.id) {
             self.end_touch();
             self.captured_finger_id = Some(finger.id);
-            return self.begin_gesture(finger);
+            return self.begin_gesture(finger, frame.timestamp);
         }
 
-        self.continue_gesture(finger)
+        self.continue_gesture(finger, frame.timestamp)
     }
 
-    fn begin_gesture(&mut self, finger: TrackpadTouch) -> PadEngineOutput {
+    fn begin_gesture(&mut self, finger: TrackpadTouch, timestamp: f64) -> PadEngineOutput {
         self.session_dirty = true;
         let layout = self.current_layout();
         let point = finger.point();
@@ -264,16 +267,41 @@ impl PadEngine {
                     self.last_raw_finger = Some(point);
                     return self.passthrough_output(point);
                 }
+                let raw_axis = slider_axis(zone, point);
+                self.last_raw_slider_axis = Some(raw_axis);
+                self.last_raw_finger = Some(point);
+                if slot.binding.is_scroll() {
+                    self.slider.end();
+                    self.virtual_finger = Some(point);
+                    self.scroll = ScrollEngine::new(
+                        slot.configuration.invert,
+                        slot.configuration.sensitivity(),
+                        zone != PadZone::BottomEdge,
+                    );
+                    self.scroll.begin(raw_axis, timestamp);
+                    self.last_slider_zone = zone;
+                    let mut output = self.slider_output(
+                        zone,
+                        &slot,
+                        SliderUpdate {
+                            steps: 0,
+                            level: raw_axis,
+                            did_tick: false,
+                        },
+                        point,
+                        &layout,
+                    );
+                    output.haptic_tick = zone_changed && self.settings.haptics_enabled;
+                    return output;
+                }
                 let key = PadZoneKey::from_zone(zone);
                 let clutching = self.last_slider_zone == zone
                     && key
                         .and_then(|key| self.slider_virtual_axis.get(&key).copied())
                         .is_some()
                     && self.virtual_finger.is_some();
+                self.scroll.end();
                 self.slider = SliderEngine::new(slot.configuration);
-                let raw_axis = slider_axis(zone, point);
-                self.last_raw_slider_axis = Some(raw_axis);
-                self.last_raw_finger = Some(point);
                 if clutching {
                     if let Some(preserved) =
                         key.and_then(|key| self.slider_virtual_axis.get(&key).copied())
@@ -336,7 +364,7 @@ impl PadEngine {
         }
     }
 
-    fn continue_gesture(&mut self, finger: TrackpadTouch) -> PadEngineOutput {
+    fn continue_gesture(&mut self, finger: TrackpadTouch, timestamp: f64) -> PadEngineOutput {
         self.session_dirty = true;
         let layout = self.current_layout();
         let point = finger.point();
@@ -345,6 +373,9 @@ impl PadEngine {
                 let Some(slot) = layout.slider(self.active_zone).cloned() else {
                     return self.passthrough_output(point);
                 };
+                if slot.binding.is_scroll() {
+                    return self.continue_scroll(point, timestamp, &slot, &layout);
+                }
                 let raw_axis = slider_axis(self.active_zone, point);
                 let previous_raw = self.last_raw_slider_axis.unwrap_or(raw_axis);
                 let key = PadZoneKey::from_zone(self.active_zone);
@@ -512,6 +543,59 @@ impl PadEngine {
             },
         };
         self.reset_gesture();
+        output
+    }
+
+    fn continue_scroll(
+        &mut self,
+        point: PadPoint,
+        timestamp: f64,
+        slot: &SliderSlot,
+        layout: &PadLayout,
+    ) -> PadEngineOutput {
+        let zone = ZoneHitTester::zone(
+            point,
+            layout.metrics,
+            layout.zones,
+            self.active_zone,
+            ZoneHitTester::DEFAULT_HYSTERESIS,
+        );
+        self.virtual_finger = Some(point);
+        self.last_raw_finger = Some(point);
+        if zone != self.active_zone {
+            self.scroll.end();
+            let mut output = self.slider_output(
+                self.active_zone,
+                slot,
+                SliderUpdate {
+                    steps: 0,
+                    level: slider_axis(self.active_zone, point),
+                    did_tick: false,
+                },
+                point,
+                layout,
+            );
+            output.suppress_pointer = true;
+            return output;
+        }
+        let axis = slider_axis(self.active_zone, point);
+        self.last_raw_slider_axis = Some(axis);
+        let tick = self.scroll.update(axis, timestamp);
+        let mut output = self.slider_output(
+            self.active_zone,
+            slot,
+            SliderUpdate {
+                steps: 0,
+                level: axis,
+                did_tick: !tick.is_zero(),
+            },
+            point,
+            layout,
+        );
+        if let Some(action) = tick.action() {
+            output.actions.push(action);
+        }
+        output.haptic_tick = false;
         output
     }
 
@@ -688,6 +772,7 @@ impl PadEngine {
 
     fn end_touch(&mut self) {
         self.slider.end();
+        self.scroll.end();
         self.active_zone = PadZone::None;
         self.stroke.clear();
         self.hovered_button_index = None;

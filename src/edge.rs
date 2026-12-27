@@ -4,6 +4,7 @@ use crate::action::PadAction;
 use crate::binding::SliderBinding;
 use crate::geometry::{GeometryMath, PadPoint};
 use crate::hud::HUDState;
+use crate::scroll::ScrollEngine;
 use crate::slider::{SliderConfiguration, SliderEngine};
 use crate::trackpad::{TrackpadFrame, TrackpadTouch};
 
@@ -282,6 +283,7 @@ pub struct EdgeCornerEngine {
     pub haptics_enabled: bool,
     state: GestureState,
     slider: SliderEngine,
+    scroll: ScrollEngine,
     last_tap_region: EdgeRegion,
     last_tap_time: f64,
 }
@@ -304,6 +306,7 @@ impl EdgeCornerEngine {
             haptics_enabled,
             state: GestureState::Idle,
             slider: SliderEngine::default(),
+            scroll: ScrollEngine::default(),
             last_tap_region: EdgeRegion::None,
             last_tap_time: 0.0,
         }
@@ -318,6 +321,7 @@ impl EdgeCornerEngine {
     pub fn reset(&mut self) {
         self.state = GestureState::Idle;
         self.slider.end();
+        self.scroll.end();
     }
 
     pub fn handle_frame(&mut self, frame: &TrackpadFrame) -> EdgeEngineOutput {
@@ -335,6 +339,7 @@ impl EdgeCornerEngine {
 
         if touching.len() >= 2 {
             self.slider.end();
+            self.scroll.end();
             self.state = GestureState::Spent;
             return EdgeEngineOutput::default();
         }
@@ -360,7 +365,7 @@ impl EdgeCornerEngine {
                     self.state = GestureState::Spent;
                     return EdgeEngineOutput::default();
                 }
-                self.continue_candidate(finger, start, start_time, region)
+                self.continue_candidate(finger, start, start_time, region, frame.timestamp)
             }
             GestureState::Sliding {
                 finger_id,
@@ -370,9 +375,10 @@ impl EdgeCornerEngine {
                 if finger.id != finger_id {
                     self.state = GestureState::Spent;
                     self.slider.end();
+                    self.scroll.end();
                     return EdgeEngineOutput::default();
                 }
-                self.continue_slide(finger, region, last_axis)
+                self.continue_slide(finger, region, last_axis, frame.timestamp)
             }
             GestureState::Spent => EdgeEngineOutput::default(),
         }
@@ -400,6 +406,7 @@ impl EdgeCornerEngine {
         start: PadPoint,
         start_time: f64,
         region: EdgeRegion,
+        timestamp: f64,
     ) -> EdgeEngineOutput {
         let point = finger.point();
         let travel = start.distance(point);
@@ -407,7 +414,7 @@ impl EdgeCornerEngine {
             if axis_travel(slide_region, start, point)
                 >= Self::SLIDE_START / self.settings.sensitivity.max(0.25)
             {
-                return self.start_slide(finger, slide_region, start);
+                return self.start_slide(finger, slide_region, start, timestamp);
             }
         }
         if travel > Self::TAP_MAX_TRAVEL * 2.5
@@ -426,17 +433,31 @@ impl EdgeCornerEngine {
         finger: TrackpadTouch,
         region: EdgeRegion,
         start: PadPoint,
+        timestamp: f64,
     ) -> EdgeEngineOutput {
         let start_axis = axis_for(region, start);
         let axis = axis_for(region, finger.point());
-        self.slider = SliderEngine::new(SliderConfiguration::new(self.settings.step_size(), false));
-        self.slider.begin(start_axis);
+        let binding = self.settings.edge_binding(region);
+        if binding.is_scroll() {
+            self.slider.end();
+            self.scroll = ScrollEngine::new(
+                false,
+                self.settings.sensitivity,
+                matches!(region, EdgeRegion::Left | EdgeRegion::Right),
+            );
+            self.scroll.begin(start_axis, timestamp);
+        } else {
+            self.scroll.end();
+            self.slider =
+                SliderEngine::new(SliderConfiguration::new(self.settings.step_size(), false));
+            self.slider.begin(start_axis);
+        }
         self.state = GestureState::Sliding {
             finger_id: finger.id,
             region,
             last_axis: start_axis,
         };
-        let mut output = self.continue_slide(finger, region, start_axis);
+        let mut output = self.continue_slide(finger, region, start_axis, timestamp);
         if !output.haptic_tick {
             output.haptic_tick = self.haptics_enabled;
         }
@@ -449,7 +470,12 @@ impl EdgeCornerEngine {
         finger: TrackpadTouch,
         region: EdgeRegion,
         _last_axis: f64,
+        timestamp: f64,
     ) -> EdgeEngineOutput {
+        let binding = self.settings.edge_binding(region);
+        if binding.is_scroll() {
+            return self.continue_scroll_slide(finger, region, timestamp);
+        }
         let axis = axis_for(region, finger.point());
         let update = self.slider.update(axis);
         let mut actions = Vec::new();
@@ -471,6 +497,41 @@ impl EdgeCornerEngine {
         EdgeEngineOutput {
             suppress_pointer: true,
             haptic_tick: update.did_tick && self.haptics_enabled,
+            actions,
+            hud: HUDState::hidden(),
+        }
+    }
+
+    fn continue_scroll_slide(
+        &mut self,
+        finger: TrackpadTouch,
+        region: EdgeRegion,
+        timestamp: f64,
+    ) -> EdgeEngineOutput {
+        let point = finger.point();
+        let current = EdgeHitTester::region(point, &self.settings);
+        let axis = axis_for(region, point);
+        self.state = GestureState::Sliding {
+            finger_id: finger.id,
+            region,
+            last_axis: axis,
+        };
+        if current == EdgeRegion::None {
+            self.scroll.end();
+            return EdgeEngineOutput {
+                suppress_pointer: true,
+                hud: HUDState::hidden(),
+                ..EdgeEngineOutput::default()
+            };
+        }
+        let tick = self.scroll.update(axis, timestamp);
+        let mut actions = Vec::new();
+        if let Some(action) = tick.action() {
+            actions.push(action);
+        }
+        EdgeEngineOutput {
+            suppress_pointer: true,
+            haptic_tick: false,
             actions,
             hud: HUDState::hidden(),
         }
@@ -500,6 +561,7 @@ impl EdgeCornerEngine {
             _ => EdgeEngineOutput::default(),
         };
         self.slider.end();
+        self.scroll.end();
         self.state = GestureState::Idle;
         output
     }
