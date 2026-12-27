@@ -620,6 +620,7 @@ pub fn recheck_permission() {
             event_tap::ensure_tap_running();
         }
     });
+    // Safe when no settings window exists or the retained window is closed.
     window::refresh_if_visible();
 }
 
@@ -995,7 +996,11 @@ define_class!(
 
         #[unsafe(method(accessibilityChanged:))]
         fn accessibility_changed(&self, _notification: &NSNotification) {
-            crate::macos::safety::guard("accessibilityChanged", recheck_permission);
+            crate::macos::safety::guard("accessibilityChanged", || {
+                // Privacy & Security can post this more than once, including
+                // when the settings window was never opened or was closed.
+                recheck_permission();
+            });
         }
     }
 );

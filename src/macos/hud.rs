@@ -6,7 +6,9 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-use openpad_core::{ButtonRow, HUDMode, HUDPosition, HUDState, PadZone};
+use openpad_core::{
+    ButtonRow, HUDMode, HUDPosition, HUDState, PadZone, RETAINED_WINDOW_RELEASED_WHEN_CLOSED,
+};
 use std::cell::RefCell;
 
 thread_local! {
@@ -68,6 +70,10 @@ impl HudController {
         panel.setHasShadow(true);
         panel.setIgnoresMouseEvents(true);
         panel.setHidesOnDeactivate(false);
+        // Keep the retained HUD panel alive if AppKit ever delivers close.
+        unsafe {
+            panel.setReleasedWhenClosed(RETAINED_WINDOW_RELEASED_WHEN_CLOSED);
+        }
         let view = NSView::initWithFrame(NSView::alloc(mtm), rect);
         panel.setContentView(Some(&view));
         Self { panel, view }
