@@ -346,6 +346,21 @@ impl PresetCatalog {
         Self::preset(id).map(LayoutPreset::make_layout)
     }
 
+    pub fn popup_titles(settings: &AppSettings) -> Vec<String> {
+        let mut titles: Vec<String> = Self::STARTER
+            .iter()
+            .chain(Self::ALL.iter())
+            .map(|preset| preset.name.to_string())
+            .collect();
+        titles.extend(
+            settings
+                .custom_presets
+                .iter()
+                .map(|preset| preset.name.clone()),
+        );
+        titles
+    }
+
     pub fn factory_settings() -> AppSettings {
         let everyday = everyday_layout();
         let mut layouts = vec![everyday.clone()];

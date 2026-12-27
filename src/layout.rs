@@ -274,6 +274,87 @@ impl AppSettings {
             .cloned()
             .unwrap_or_else(|| PadLayout::new("Default"))
     }
+
+    pub fn default_layout(&self) -> PadLayout {
+        self.layout_for_bundle(None)
+    }
+
+    pub fn apply_catalog_preset(&mut self, id: &str) -> bool {
+        let Some(preset) = crate::presets::PresetCatalog::preset(id) else {
+            return false;
+        };
+        let mut layout = preset.make_layout();
+        if let Some(index) = self.layouts.iter().position(|item| {
+            item.preset_identifier.as_deref() == layout.preset_identifier.as_deref()
+                || item.preset_identifier.as_deref() == Some(preset.id)
+                || item.name == layout.name
+        }) {
+            layout.id = self.layouts[index].id;
+            self.layouts[index] = layout.clone();
+        } else {
+            self.layouts.push(layout.clone());
+        }
+        self.default_layout_id = layout.id;
+        true
+    }
+
+    pub fn apply_custom_preset(&mut self, id: uuid::Uuid) -> bool {
+        let Some(preset) = self
+            .custom_presets
+            .iter()
+            .find(|preset| preset.id == id)
+            .cloned()
+        else {
+            return false;
+        };
+        let mut layout = preset.layout;
+        layout.name = preset.name;
+        if let Some(index) = self
+            .layouts
+            .iter()
+            .position(|item| item.preset_identifier.is_none() && item.name == layout.name)
+        {
+            layout.id = self.layouts[index].id;
+            self.layouts[index] = layout.clone();
+        } else {
+            layout.id = uuid::Uuid::new_v4();
+            self.layouts.push(layout.clone());
+        }
+        self.default_layout_id = layout.id;
+        true
+    }
+
+    pub fn selected_preset_index(&self) -> usize {
+        let default = self.default_layout();
+        if let Some(custom_index) = self
+            .custom_presets
+            .iter()
+            .position(|preset| preset.layout.id == default.id || preset.name == default.name)
+        {
+            return crate::presets::PresetCatalog::STARTER.len()
+                + crate::presets::PresetCatalog::ALL.len()
+                + custom_index;
+        }
+        if let Some(identifier) = default.preset_identifier.as_deref() {
+            if let Some(index) = crate::presets::PresetCatalog::ALL
+                .iter()
+                .position(|preset| preset.id == identifier)
+            {
+                return crate::presets::PresetCatalog::STARTER.len() + index;
+            }
+            if let Some(index) = crate::presets::PresetCatalog::STARTER
+                .iter()
+                .position(|preset| preset.id == identifier)
+            {
+                return index;
+            }
+        }
+        crate::presets::PresetCatalog::STARTER
+            .iter()
+            .chain(crate::presets::PresetCatalog::ALL.iter())
+            .position(|preset| preset.name == default.name)
+            .unwrap_or(crate::presets::PresetCatalog::STARTER.len())
+    }
 }
 
 impl<'de> Deserialize<'de> for AppSettings {

@@ -26,6 +26,14 @@ pub struct EdgeGestureSettings {
     pub bottom_left: PadAction,
     #[serde(default = "default_bottom_right")]
     pub bottom_right: PadAction,
+    #[serde(default = "default_left_binding")]
+    pub left: SliderBinding,
+    #[serde(default = "default_right_binding")]
+    pub right: SliderBinding,
+    #[serde(default = "default_top_binding")]
+    pub top: SliderBinding,
+    #[serde(default = "default_bottom_binding")]
+    pub bottom: SliderBinding,
 }
 
 fn default_edge_width() -> f64 {
@@ -49,6 +57,18 @@ fn default_bottom_left() -> PadAction {
 fn default_bottom_right() -> PadAction {
     PadAction::Spotlight
 }
+fn default_left_binding() -> SliderBinding {
+    SliderBinding::DisplayBrightness
+}
+fn default_right_binding() -> SliderBinding {
+    SliderBinding::Volume
+}
+fn default_top_binding() -> SliderBinding {
+    SliderBinding::KeyboardBrightness
+}
+fn default_bottom_binding() -> SliderBinding {
+    SliderBinding::MediaScrub
+}
 
 impl Default for EdgeGestureSettings {
     fn default() -> Self {
@@ -61,6 +81,10 @@ impl Default for EdgeGestureSettings {
             top_right: default_top_right(),
             bottom_left: default_bottom_left(),
             bottom_right: default_bottom_right(),
+            left: default_left_binding(),
+            right: default_right_binding(),
+            top: default_top_binding(),
+            bottom: default_bottom_binding(),
         }
     }
 }
@@ -81,6 +105,31 @@ impl EdgeGestureSettings {
             EdgeRegion::BottomRight => self.bottom_right.clone(),
             _ => PadAction::None,
         }
+    }
+
+    pub fn edge_binding(&self, region: EdgeRegion) -> SliderBinding {
+        match region {
+            EdgeRegion::Left => self.left.clone(),
+            EdgeRegion::Right => self.right.clone(),
+            EdgeRegion::Top => self.top.clone(),
+            EdgeRegion::Bottom => self.bottom.clone(),
+            _ => SliderBinding::None,
+        }
+    }
+
+    pub fn set_edge_binding(&mut self, region: EdgeRegion, binding: SliderBinding) {
+        match region {
+            EdgeRegion::Left => self.left = binding,
+            EdgeRegion::Right => self.right = binding,
+            EdgeRegion::Top => self.top = binding,
+            EdgeRegion::Bottom => self.bottom = binding,
+            _ => {}
+        }
+    }
+
+    pub fn cycle_edge(&mut self, region: EdgeRegion) {
+        let next = crate::ui::next_slider_binding(&self.edge_binding(region));
+        self.set_edge_binding(region, next);
     }
 
     pub fn cycle_corner(&mut self, region: EdgeRegion) {
@@ -281,7 +330,7 @@ impl EdgeCornerEngine {
             .touches
             .iter()
             .copied()
-            .filter(|touch| touch.is_touching && touch.size >= 0.08)
+            .filter(|touch| touch.is_touching && (touch.size >= 0.02 || touch.size == 0.0))
             .collect();
 
         if touching.len() >= 2 {
@@ -406,7 +455,7 @@ impl EdgeCornerEngine {
         let mut actions = Vec::new();
         if update.steps != 0 {
             let direction = if update.steps > 0 { 1 } else { -1 };
-            let binding = binding_for(region);
+            let binding = self.settings.edge_binding(region);
             for _ in 0..update.steps.abs() {
                 let action = binding.action_for(direction);
                 if action != PadAction::None {
@@ -483,16 +532,6 @@ impl EdgeCornerEngine {
             self.last_tap_time = timestamp;
             EdgeEngineOutput::default()
         }
-    }
-}
-
-fn binding_for(region: EdgeRegion) -> SliderBinding {
-    match region {
-        EdgeRegion::Left => SliderBinding::DisplayBrightness,
-        EdgeRegion::Right => SliderBinding::Volume,
-        EdgeRegion::Top => SliderBinding::KeyboardBrightness,
-        EdgeRegion::Bottom => SliderBinding::MediaScrub,
-        _ => SliderBinding::None,
     }
 }
 

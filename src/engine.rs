@@ -42,6 +42,7 @@ pub struct PadEngine {
     last_slider_zone: PadZone,
     session_dirty: bool,
     edge: EdgeCornerEngine,
+    prefer_default_layout: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -90,10 +91,14 @@ impl PadEngine {
             last_slider_zone: PadZone::None,
             session_dirty: false,
             edge,
+            prefer_default_layout: false,
         }
     }
 
     pub fn current_layout(&self) -> PadLayout {
+        if self.prefer_default_layout {
+            return self.settings.default_layout();
+        }
         self.settings
             .layout_for_bundle(self.frontmost_bundle_identifier.as_deref())
     }
@@ -103,6 +108,13 @@ impl PadEngine {
             .update_settings(settings.edge_gestures.clone(), settings.haptics_enabled);
         self.settings = settings;
         self.reset_session();
+        self.edge.reset();
+    }
+
+    /// Apply a user-chosen preset immediately, even if an app rule is active.
+    pub fn apply_user_preset(&mut self, settings: AppSettings) {
+        self.update_settings(settings);
+        self.prefer_default_layout = true;
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -114,6 +126,9 @@ impl PadEngine {
     }
 
     pub fn set_frontmost_bundle_identifier(&mut self, identifier: Option<String>) {
+        if self.frontmost_bundle_identifier != identifier {
+            self.prefer_default_layout = false;
+        }
         self.frontmost_bundle_identifier = identifier;
     }
 
