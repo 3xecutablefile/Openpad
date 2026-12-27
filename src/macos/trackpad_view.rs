@@ -135,30 +135,38 @@ impl TrackpadDiagramView {
                 fill_region(&diagram, region, region == selected, &accent, 0.28, 0.55);
             }
 
-            draw_label("Bright", diagram.region_rect(EdgeRegion::Left), 9.0);
-            draw_label("Vol", diagram.region_rect(EdgeRegion::Right), 9.0);
-            draw_label("Keys", diagram.region_rect(EdgeRegion::Top), 9.0);
-            draw_label("Scrub", diagram.region_rect(EdgeRegion::Bottom), 9.0);
+            draw_label(
+                "Bright",
+                ns_rect(diagram.region_rect(EdgeRegion::Left)),
+                9.0,
+            );
+            draw_label("Vol", ns_rect(diagram.region_rect(EdgeRegion::Right)), 9.0);
+            draw_label("Keys", ns_rect(diagram.region_rect(EdgeRegion::Top)), 9.0);
+            draw_label(
+                "Scrub",
+                ns_rect(diagram.region_rect(EdgeRegion::Bottom)),
+                9.0,
+            );
 
             let corners = self.ivars().corners.borrow();
             draw_label(
                 &short_label(&corners[0]),
-                diagram.region_rect(EdgeRegion::TopLeft),
+                ns_rect(diagram.region_rect(EdgeRegion::TopLeft)),
                 8.0,
             );
             draw_label(
                 &short_label(&corners[1]),
-                diagram.region_rect(EdgeRegion::TopRight),
+                ns_rect(diagram.region_rect(EdgeRegion::TopRight)),
                 8.0,
             );
             draw_label(
                 &short_label(&corners[2]),
-                diagram.region_rect(EdgeRegion::BottomLeft),
+                ns_rect(diagram.region_rect(EdgeRegion::BottomLeft)),
                 8.0,
             );
             draw_label(
                 &short_label(&corners[3]),
-                diagram.region_rect(EdgeRegion::BottomRight),
+                ns_rect(diagram.region_rect(EdgeRegion::BottomRight)),
                 8.0,
             );
 

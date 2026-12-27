@@ -856,7 +856,6 @@ impl SettingsWindow {
             sel!(cycleBottomBinding:),
             None,
         ));
-        y -= 40.0;
         right.addSubview(&wrapping_label(
             mtm,
             16.0,
@@ -1109,24 +1108,17 @@ fn label(
     field.setBordered(false);
     field.setDrawsBackground(false);
     field.setTextColor(Some(&NSColor::labelColor()));
+    let weight = unsafe {
+        if semibold {
+            objc2_app_kit::NSFontWeightSemibold
+        } else {
+            objc2_app_kit::NSFontWeightRegular
+        }
+    };
     let font = if size >= 20.0 {
-        NSFont::monospacedDigitSystemFontOfSize_weight(
-            size,
-            if semibold {
-                objc2_app_kit::NSFontWeightSemibold
-            } else {
-                objc2_app_kit::NSFontWeightRegular
-            },
-        )
+        NSFont::monospacedDigitSystemFontOfSize_weight(size, weight)
     } else {
-        NSFont::systemFontOfSize_weight(
-            size,
-            if semibold {
-                objc2_app_kit::NSFontWeightSemibold
-            } else {
-                objc2_app_kit::NSFontWeightRegular
-            },
-        )
+        NSFont::systemFontOfSize_weight(size, weight)
     };
     field.setFont(Some(&font));
     field
@@ -1268,11 +1260,12 @@ fn pill_badge(
         }
     }
     let field = label(mtm, 8.0, 3.0, w - 16.0, h - 6.0, text, 11.0, true);
-    field.setTextColor(Some(&if positive {
+    let pill_color = if positive {
         NSColor::systemGreenColor()
     } else {
         NSColor::systemOrangeColor()
-    }));
+    };
+    field.setTextColor(Some(&pill_color));
     view.addSubview(&field);
     view
 }
