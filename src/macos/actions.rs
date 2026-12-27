@@ -18,6 +18,14 @@ extern "C" {
         string: *const u16,
     );
     fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
+    fn CGEventCreateScrollWheelEvent(
+        source: *const std::ffi::c_void,
+        units: u32,
+        wheel_count: u32,
+        wheel1: i32,
+        wheel2: i32,
+    ) -> *mut std::ffi::c_void;
+    fn CGEventSetIntegerValueField(event: *mut std::ffi::c_void, field: u32, value: i64);
     fn CFRelease(cf: *mut std::ffi::c_void);
 }
 
@@ -27,6 +35,8 @@ const FLAG_OPTION: u64 = 0x0008_0000;
 const FLAG_CONTROL: u64 = 0x0004_0000;
 const FLAG_SHIFT: u64 = 0x0002_0000;
 const FLAG_FN: u64 = 0x0080_0000;
+const SCROLL_UNIT_PIXEL: u32 = 0;
+const SCROLL_EVENT_IS_CONTINUOUS: u32 = 88;
 
 pub fn perform(action: &PadAction) {
     match action {
@@ -90,9 +100,27 @@ pub fn perform(action: &PadAction) {
             key_code,
             modifiers,
         } => post_shortcut(*key_code, *modifiers),
+        PadAction::Scroll { dx, dy } => post_scroll(*dx, *dy),
         PadAction::TypeText(text) => type_text(text),
         PadAction::RunShortcut(name) => run("/usr/bin/shortcuts", &["run", name]),
         PadAction::RunShellCommand(command) => run("/bin/zsh", &["-lc", command]),
+    }
+}
+
+pub fn post_scroll(dx: f64, dy: f64) {
+    let wheel_y = dy.round() as i32;
+    let wheel_x = dx.round() as i32;
+    if wheel_x == 0 && wheel_y == 0 {
+        return;
+    }
+    unsafe {
+        let event =
+            CGEventCreateScrollWheelEvent(std::ptr::null(), SCROLL_UNIT_PIXEL, 2, wheel_y, wheel_x);
+        if !event.is_null() {
+            CGEventSetIntegerValueField(event, SCROLL_EVENT_IS_CONTINUOUS, 1);
+            CGEventPost(HID_TAP, event);
+            CFRelease(event);
+        }
     }
 }
 

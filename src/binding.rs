@@ -50,6 +50,10 @@ impl SliderBinding {
         )
     }
 
+    pub fn is_scroll(&self) -> bool {
+        matches!(self, Self::Scroll)
+    }
+
     pub fn action_for(&self, step: i32) -> PadAction {
         if step == 0 {
             return PadAction::None;
@@ -78,9 +82,9 @@ impl SliderBinding {
                     PadAction::KeyboardBrightnessDown
                 }
             }
-            Self::Scroll => PadAction::KeyboardShortcut {
-                key_code: if going_up { 126 } else { 125 },
-                modifiers: ShortcutModifiers::empty(),
+            Self::Scroll => PadAction::Scroll {
+                dx: 0.0,
+                dy: if going_up { 48.0 } else { -48.0 },
             },
             Self::Zoom => PadAction::KeyboardShortcut {
                 key_code: if going_up { 24 } else { 27 },

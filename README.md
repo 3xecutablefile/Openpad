@@ -54,6 +54,8 @@ Any zone can be disabled. A disabled zone behaves like a normal trackpad.
 
 Slider bindings: Volume, Display Brightness, Keyboard Brightness, Scroll, Zoom, Switch Apps, Switch Tabs, Switch Desktops, Undo/Redo, Media Scrub, or a custom Up/Down action pair.
 
+**Scroll** is unbounded. Sliding an edge sends continuous pixel scroll-wheel events with no 0–1 ceiling. Hold near the end of the edge, or anywhere away from the center, and OpenPad keeps scrolling like a joystick until you lift or leave the edge. Invert and sensitivity still apply.
+
 ## Edge & Corner Gestures
 
 This mode is off until you enable it from the menu bar or **Open OpenPad… → Trackpad**.
@@ -133,7 +135,7 @@ Choose **Open OpenPad…** in the menu bar to open a native AppKit window with a
 4. Draw a circle, check, Z, or upward swipe in the middle.
 5. Release the key, or press Escape to cancel immediately.
 
-If you run out of trackpad while sliding, lift and put your finger back down: OpenPad keeps the previous slider position and continues from there until you release the pad.
+If you run out of trackpad while sliding a level control such as volume or brightness, lift and put your finger back down: OpenPad keeps the previous slider position and continues from there until you release the pad. Scroll does not use that continuation ceiling: keep the finger down and it keeps scrolling.
 
 While the pad is active, **Freeze Cursor While Active** (on by default) keeps the pointer still and ignores clicks so nothing behind OpenPad is pressed. The event tap prefers `.cghidEventTap` and falls back to `.cgSessionEventTap`. The HUD shows a live finger dot, the hovered zone or button, and the action that will fire when you lift.
 
