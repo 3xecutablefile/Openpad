@@ -77,7 +77,11 @@ impl CustomPresetLibrary {
 
     pub fn rename(id: Uuid, name: impl Into<String>, settings: &mut AppSettings) {
         let name = name.into();
-        if let Some(preset) = settings.custom_presets.iter_mut().find(|preset| preset.id == id) {
+        if let Some(preset) = settings
+            .custom_presets
+            .iter_mut()
+            .find(|preset| preset.id == id)
+        {
             preset.name = name.clone();
             preset.layout.name = name;
         }

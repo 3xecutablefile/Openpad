@@ -57,6 +57,7 @@ pub struct Snapshot {
     pub log: String,
     pub edge_enabled: bool,
     pub edge_width: f64,
+    pub corner_size: f64,
     pub edge_sensitivity: f64,
     pub corner_top_left: String,
     pub corner_top_right: String,
@@ -64,6 +65,14 @@ pub struct Snapshot {
     pub corner_bottom_right: String,
     pub check_for_updates: bool,
     pub version: String,
+    pub pad_active: bool,
+    pub haptics: bool,
+    pub left_enabled: bool,
+    pub right_enabled: bool,
+    pub bottom_enabled: bool,
+    pub top_enabled: bool,
+    pub draw_enabled: bool,
+    pub update_status: String,
 }
 
 struct AppState {
@@ -155,6 +164,7 @@ pub fn snapshot() -> Snapshot {
                 .join("\n"),
             edge_enabled: state.settings.edge_gestures.enabled,
             edge_width: state.settings.edge_gestures.edge_width,
+            corner_size: state.settings.edge_gestures.corner_size,
             edge_sensitivity: state.settings.edge_gestures.sensitivity,
             corner_top_left: state.settings.edge_gestures.top_left.display_name(),
             corner_top_right: state.settings.edge_gestures.top_right.display_name(),
@@ -162,6 +172,14 @@ pub fn snapshot() -> Snapshot {
             corner_bottom_right: state.settings.edge_gestures.bottom_right.display_name(),
             check_for_updates: state.settings.check_for_updates,
             version: updater::current_version(),
+            pad_active: state.engine.trigger_held && !state.settings.paused,
+            haptics: state.settings.haptics_enabled,
+            left_enabled: layout.zones.left_edge,
+            right_enabled: layout.zones.right_edge,
+            bottom_enabled: layout.zones.bottom_edge,
+            top_enabled: layout.zones.top_buttons,
+            draw_enabled: layout.zones.middle_draw,
+            update_status: updater::status(),
         }
     })
     .unwrap_or(Snapshot {
@@ -187,6 +205,7 @@ pub fn snapshot() -> Snapshot {
         log: String::new(),
         edge_enabled: false,
         edge_width: 0.08,
+        corner_size: 0.14,
         edge_sensitivity: 1.0,
         corner_top_left: "Mission Control".into(),
         corner_top_right: "Mute".into(),
@@ -194,6 +213,14 @@ pub fn snapshot() -> Snapshot {
         corner_bottom_right: "Spotlight".into(),
         check_for_updates: true,
         version: updater::current_version(),
+        pad_active: false,
+        haptics: true,
+        left_enabled: true,
+        right_enabled: true,
+        bottom_enabled: false,
+        top_enabled: true,
+        draw_enabled: true,
+        update_status: updater::status(),
     })
 }
 
@@ -251,18 +278,45 @@ fn start_runtime(mtm: MainThreadMarker) {
 fn install_status_item(state: &mut AppState, mtm: MainThreadMarker) {
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     if let Some(button) = item.button(mtm) {
-        button.setTitle(ns_string!("OpenPad"));
+        if let Some(image) =
+            objc2_app_kit::NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                ns_string!("hand.draw"),
+                Some(ns_string!("OpenPad")),
+            )
+        {
+            image.setTemplate(true);
+            button.setImage(Some(&image));
+            button.setTitle(ns_string!(""));
+        } else {
+            button.setTitle(ns_string!("OpenPad"));
+        }
+        button.setToolTip(Some(ns_string!("OpenPad")));
     }
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("OpenPad"));
     if let Some(handler) = window::gui_handler(mtm) {
-        add_menu_item(&menu, mtm, "Open OpenPad…", sel!(openWindow:), &handler);
-        add_menu_item(&menu, mtm, "Pause / Resume", sel!(menuPause:), &handler);
+        add_menu_item(
+            &menu,
+            mtm,
+            "Open OpenPad…",
+            sel!(openWindow:),
+            &handler,
+            Some("macwindow"),
+        );
+        add_menu_item(
+            &menu,
+            mtm,
+            "Pause / Resume",
+            sel!(menuPause:),
+            &handler,
+            Some("pause.circle"),
+        );
         add_menu_item(
             &menu,
             mtm,
             "Toggle Edge & Corner Gestures",
             sel!(menuToggleEdges:),
             &handler,
+            Some("rectangle.split.3x1"),
         );
         add_menu_item(
             &menu,
@@ -270,8 +324,17 @@ fn install_status_item(state: &mut AppState, mtm: MainThreadMarker) {
             "Check for Updates…",
             sel!(menuCheckUpdates:),
             &handler,
+            Some("arrow.triangle.2.circlepath"),
         );
-        add_menu_item(&menu, mtm, "Quit OpenPad", sel!(quitApp:), &handler);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        add_menu_item(
+            &menu,
+            mtm,
+            "Quit OpenPad",
+            sel!(quitApp:),
+            &handler,
+            Some("xmark.circle"),
+        );
     }
     item.setMenu(Some(&menu));
     state.status_item = Some(item);
@@ -283,6 +346,7 @@ fn add_menu_item(
     title: &str,
     action: objc2::runtime::Sel,
     handler: &AnyObject,
+    symbol: Option<&str>,
 ) {
     let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -293,6 +357,16 @@ fn add_menu_item(
         )
     };
     unsafe { item.setTarget(Some(handler)) };
+    if let Some(symbol) = symbol {
+        if let Some(image) =
+            objc2_app_kit::NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(symbol),
+                Some(&NSString::from_str(title)),
+            )
+        {
+            item.setImage(Some(&image));
+        }
+    }
     menu.addItem(&item);
 }
 
@@ -547,6 +621,42 @@ pub fn set_right_binding(binding: SliderBinding) {
             layout.right_slider.binding = binding;
         }
     });
+}
+
+pub fn cycle_left_binding() {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            layout.left_slider.binding =
+                openpad_core::next_slider_binding(&layout.left_slider.binding);
+        }
+    });
+}
+
+pub fn cycle_right_binding() {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            layout.right_slider.binding =
+                openpad_core::next_slider_binding(&layout.right_slider.binding);
+        }
+    });
+}
+
+pub fn cycle_bottom_binding() {
+    persist(|settings| {
+        let id = settings.default_layout_id;
+        if let Some(layout) = settings.layouts.iter_mut().find(|layout| layout.id == id) {
+            layout.bottom_slider.binding =
+                openpad_core::next_slider_binding(&layout.bottom_slider.binding);
+        }
+    });
+}
+
+pub fn set_trigger_index(index: usize) {
+    if let Some(key) = ModifierKey::ALL.get(index).copied() {
+        set_trigger(key);
+    }
 }
 
 pub fn set_top_action(action: PadAction, label: &str) {

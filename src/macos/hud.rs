@@ -23,7 +23,9 @@ pub fn update(state: &HUDState, position: HUDPosition, opacity: f64, scale: f64)
         hide();
         return;
     }
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     HUD.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
@@ -71,7 +73,14 @@ impl HudController {
         Self { panel, view }
     }
 
-    fn show(&self, state: &HUDState, position: HUDPosition, opacity: f64, scale: f64, mtm: MainThreadMarker) {
+    fn show(
+        &self,
+        state: &HUDState,
+        position: HUDPosition,
+        opacity: f64,
+        scale: f64,
+        mtm: MainThreadMarker,
+    ) {
         let clamped = scale.clamp(0.7, 1.6);
         let base = if state.mode == HUDMode::FullPad {
             NSSize::new(380.0, 268.0)
@@ -93,7 +102,8 @@ impl HudController {
             }
             HUDPosition::NearCursor => {
                 let mouse = objc2_app_kit::NSEvent::mouseLocation();
-                self.panel.setFrameOrigin(NSPoint::new(mouse.x + 18.0, mouse.y - size.height - 18.0));
+                self.panel
+                    .setFrameOrigin(NSPoint::new(mouse.x + 18.0, mouse.y - size.height - 18.0));
             }
         }
         draw_hud(&self.view, state);
@@ -139,17 +149,47 @@ fn draw_hud(view: &NSView, state: &HUDState) {
         let _: () = msg_send![&pad_path, fill];
 
         if let Some(layout) = &state.layout {
-            fill_zone(pad, 0.0, 0.0, layout.metrics.edge_width, 1.0, state.active_zone == PadZone::LeftEdge);
-            fill_zone(pad, 1.0 - layout.metrics.edge_width, 0.0, layout.metrics.edge_width, 1.0, state.active_zone == PadZone::RightEdge);
-            fill_zone(pad, 0.0, 1.0 - layout.metrics.top_height, 1.0, layout.metrics.top_height, state.active_zone == PadZone::TopButtons);
+            fill_zone(
+                pad,
+                0.0,
+                0.0,
+                layout.metrics.edge_width,
+                1.0,
+                state.active_zone == PadZone::LeftEdge,
+            );
+            fill_zone(
+                pad,
+                1.0 - layout.metrics.edge_width,
+                0.0,
+                layout.metrics.edge_width,
+                1.0,
+                state.active_zone == PadZone::RightEdge,
+            );
+            fill_zone(
+                pad,
+                0.0,
+                1.0 - layout.metrics.top_height,
+                1.0,
+                layout.metrics.top_height,
+                state.active_zone == PadZone::TopButtons,
+            );
             if layout.zones.bottom_edge {
-                fill_zone(pad, 0.0, 0.0, 1.0, layout.metrics.bottom_height, state.active_zone == PadZone::BottomEdge);
+                fill_zone(
+                    pad,
+                    0.0,
+                    0.0,
+                    1.0,
+                    layout.metrics.bottom_height,
+                    state.active_zone == PadZone::BottomEdge,
+                );
             }
             if layout.buttons.len() == 1 {
                 let slots = ButtonRow::visual_slots(&layout.buttons);
                 if let Some((start, width)) = slots.first() {
                     let label_x = pad.origin.x + (*start + *width / 2.0) * pad.size.width - 28.0;
-                    let label_y = pad.origin.y + (1.0 - layout.metrics.top_height / 2.0) * pad.size.height - 6.0;
+                    let label_y = pad.origin.y
+                        + (1.0 - layout.metrics.top_height / 2.0) * pad.size.height
+                        - 6.0;
                     draw_text(&layout.buttons[0].label, label_x, label_y, 10.0, true);
                 }
             }
@@ -172,7 +212,8 @@ fn draw_hud(view: &NSView, state: &HUDState) {
             let cy = pad.origin.y + finger.y * pad.size.height;
             let dot = NSRect::new(NSPoint::new(cx - 6.0, cy - 6.0), NSSize::new(12.0, 12.0));
             NSColor::whiteColor().setFill();
-            let oval: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithOvalInRect: dot];
+            let oval: Retained<AnyObject> =
+                msg_send![class!(NSBezierPath), bezierPathWithOvalInRect: dot];
             let _: () = msg_send![&oval, fill];
         }
 
@@ -182,12 +223,15 @@ fn draw_hud(view: &NSView, state: &HUDState) {
                 NSSize::new((bounds.size.width - 32.0) * level.clamp(0.0, 1.0), 4.0),
             );
             NSColor::systemBlueColor().setFill();
-            let bar_path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: bar];
+            let bar_path: Retained<AnyObject> =
+                msg_send![class!(NSBezierPath), bezierPathWithRect: bar];
             let _: () = msg_send![&bar_path, fill];
         }
 
         if state.confirmation_flash {
-            NSColor::systemBlueColor().colorWithAlphaComponent(0.25).setFill();
+            NSColor::systemBlueColor()
+                .colorWithAlphaComponent(0.25)
+                .setFill();
             let _: () = msg_send![&path, fill];
         }
 
@@ -204,12 +248,17 @@ fn draw_hud(view: &NSView, state: &HUDState) {
 
 fn fill_zone(pad: NSRect, x: f64, y: f64, w: f64, h: f64, active: bool) {
     let rect = NSRect::new(
-        NSPoint::new(pad.origin.x + x * pad.size.width, pad.origin.y + y * pad.size.height),
+        NSPoint::new(
+            pad.origin.x + x * pad.size.width,
+            pad.origin.y + y * pad.size.height,
+        ),
         NSSize::new(w * pad.size.width, h * pad.size.height),
     );
     unsafe {
         if active {
-            NSColor::systemBlueColor().colorWithAlphaComponent(0.32).setFill();
+            NSColor::systemBlueColor()
+                .colorWithAlphaComponent(0.32)
+                .setFill();
         } else {
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.06).setFill();
         }
@@ -232,7 +281,8 @@ fn draw_text(text: &str, x: f64, y: f64, size: f64, bold: bool) {
             &*NSString::from_str("NSFont"),
             &*NSString::from_str("NSColor"),
         ]);
-        let dict: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionaryWithObjects: &*objects, forKeys: &*keys];
+        let dict: Retained<AnyObject> =
+            msg_send![class!(NSDictionary), dictionaryWithObjects: &*objects, forKeys: &*keys];
         let _: () = msg_send![&string, drawAtPoint: NSPoint::new(x, y), withAttributes: &*dict];
     }
 }

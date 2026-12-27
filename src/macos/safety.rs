@@ -6,7 +6,11 @@ pub fn log_line(message: &str) {
         let dir = std::path::PathBuf::from(home).join("Library/Logs");
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("OpenPad.log");
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             use std::io::Write;
             let _ = writeln!(file, "{message}");
         }

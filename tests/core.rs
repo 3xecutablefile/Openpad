@@ -235,15 +235,33 @@ fn zone_edges_and_middle() {
     let metrics = ZoneMetrics::default();
     let enabled = ZoneEnablement::default();
     assert_eq!(
-        ZoneHitTester::zone(PadPoint::new(0.04, 0.5), metrics, enabled, PadZone::None, 0.0),
+        ZoneHitTester::zone(
+            PadPoint::new(0.04, 0.5),
+            metrics,
+            enabled,
+            PadZone::None,
+            0.0
+        ),
         PadZone::LeftEdge
     );
     assert_eq!(
-        ZoneHitTester::zone(PadPoint::new(0.96, 0.5), metrics, enabled, PadZone::None, 0.0),
+        ZoneHitTester::zone(
+            PadPoint::new(0.96, 0.5),
+            metrics,
+            enabled,
+            PadZone::None,
+            0.0
+        ),
         PadZone::RightEdge
     );
     assert_eq!(
-        ZoneHitTester::zone(PadPoint::new(0.5, 0.5), metrics, enabled, PadZone::None, 0.0),
+        ZoneHitTester::zone(
+            PadPoint::new(0.5, 0.5),
+            metrics,
+            enabled,
+            PadZone::None,
+            0.0
+        ),
         PadZone::MiddleDraw
     );
 }
@@ -381,8 +399,11 @@ fn volume_binding_maps_steps_to_actions() {
 fn button_row_widths_and_hysteresis() {
     let buttons: Vec<_> = (0..4)
         .map(|index| {
-            PadButton::new(format!("B{index}"), PadAction::None)
-                .with_width(if index == 0 { 4.0 } else { 1.0 })
+            PadButton::new(format!("B{index}"), PadAction::None).with_width(if index == 0 {
+                4.0
+            } else {
+                1.0
+            })
         })
         .collect();
     let widths = ButtonRow::normalized_widths(&buttons);
@@ -434,9 +455,11 @@ fn single_button_maps_the_whole_top_bar_and_is_centered() {
 #[test]
 fn recognizer_matches_built_in_shapes() {
     let shapes = ShapeLibrary::built_in_shapes();
-    let circle = ShapeLibrary::match_stroke(&jitter(&ShapeLibrary::circle_points(48)), &shapes, 0.80);
+    let circle =
+        ShapeLibrary::match_stroke(&jitter(&ShapeLibrary::circle_points(48)), &shapes, 0.80);
     assert_eq!(circle.unwrap().shape.name, "Circle");
-    let check = ShapeLibrary::match_stroke(&jitter(&ShapeLibrary::checkmark_points()), &shapes, 0.80);
+    let check =
+        ShapeLibrary::match_stroke(&jitter(&ShapeLibrary::checkmark_points()), &shapes, 0.80);
     assert_eq!(check.unwrap().shape.name, "Checkmark");
     let zed = ShapeLibrary::match_stroke(&jitter(&ShapeLibrary::z_points()), &shapes, 0.80);
     assert_eq!(zed.unwrap().shape.name, "Z");
@@ -447,7 +470,10 @@ fn recognizer_matches_built_in_shapes() {
         .map(|point| PadPoint::new(point.x, 1.0 - point.y))
         .collect();
     let down_match = ShapeLibrary::match_stroke(&down, &shapes, 0.86);
-    assert_ne!(down_match.map(|matched| matched.shape.name), Some("Swipe Up".into()));
+    assert_ne!(
+        down_match.map(|matched| matched.shape.name),
+        Some("Swipe Up".into())
+    );
 }
 
 #[test]
@@ -480,9 +506,15 @@ fn legacy_settings_json_still_loads_without_new_keys() {
     ] {
         map.remove(key);
     }
-    if let Some(layouts) = map.get_mut("layouts").and_then(|value| value.as_array_mut()) {
+    if let Some(layouts) = map
+        .get_mut("layouts")
+        .and_then(|value| value.as_array_mut())
+    {
         for layout in layouts {
-            if let Some(buttons) = layout.get_mut("buttons").and_then(|value| value.as_array_mut()) {
+            if let Some(buttons) = layout
+                .get_mut("buttons")
+                .and_then(|value| value.as_array_mut())
+            {
                 for button in buttons {
                     if let Some(button) = button.as_object_mut() {
                         button.remove("symbolName");
@@ -497,10 +529,13 @@ fn legacy_settings_json_still_loads_without_new_keys() {
     let decoded = LayoutCodec::import_settings(&stripped).unwrap();
     assert_eq!(decoded.trigger_key, ModifierKey::RightOption);
     assert_eq!(decoded.trigger_mode, TriggerMode::Hold);
-    assert_eq!(decoded.close_window_behavior, CloseWindowBehavior::KeepInDock);
+    assert_eq!(
+        decoded.close_window_behavior,
+        CloseWindowBehavior::KeepInDock
+    );
     assert!((decoded.hud_opacity - 1.0).abs() < 0.001);
     assert!(decoded.freeze_cursor_while_active);
-    assert_eq!(decoded.layouts[0].buttons[0].is_enabled, true);
+    assert!(decoded.layouts[0].buttons[0].is_enabled);
     assert!(decoded.layouts[0].buttons[0].symbol_name.is_none());
 }
 
@@ -529,7 +564,10 @@ fn settings_round_trip_preserves_gui_fields() {
     let data = LayoutCodec::export_settings(&settings).unwrap();
     let decoded = LayoutCodec::import_settings(&data).unwrap();
     assert_eq!(decoded.trigger_mode, TriggerMode::Toggle);
-    assert_eq!(decoded.close_window_behavior, CloseWindowBehavior::MenuBarOnly);
+    assert_eq!(
+        decoded.close_window_behavior,
+        CloseWindowBehavior::MenuBarOnly
+    );
     assert!((decoded.hud_opacity - 0.7).abs() < 0.001);
     assert!(!decoded.freeze_cursor_while_active);
     assert_eq!(decoded.custom_presets[0].name, "Desk");
@@ -567,7 +605,12 @@ fn url_and_trigger_and_presets() {
     for preset in PresetCatalog::ALL {
         let layout = preset.make_layout();
         if layout.zones.top_buttons {
-            assert_eq!(layout.buttons.len(), 1, "{} should ship with one centered top button", preset.name);
+            assert_eq!(
+                layout.buttons.len(),
+                1,
+                "{} should ship with one centered top button",
+                preset.name
+            );
         } else {
             assert!(layout.buttons.is_empty());
         }
@@ -669,8 +712,18 @@ fn layout_json_round_trip_and_catalog() {
     let json = String::from_utf8(data).unwrap();
     assert!(json.contains("Browsing"));
 
-    let titles: Vec<_> = ActionCatalog::items().into_iter().map(|item| item.title).collect();
-    for required in ["Play/Pause", "Mission Control", "Copy", "New Tab", "Screenshot", "Lock Screen"] {
+    let titles: Vec<_> = ActionCatalog::items()
+        .into_iter()
+        .map(|item| item.title)
+        .collect();
+    for required in [
+        "Play/Pause",
+        "Mission Control",
+        "Copy",
+        "New Tab",
+        "Screenshot",
+        "Lock Screen",
+    ] {
         assert!(titles.contains(&required), "Missing action {required}");
     }
 }

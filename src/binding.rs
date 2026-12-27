@@ -5,8 +5,9 @@ use std::fmt;
 
 use crate::action::{PadAction, ShortcutModifiers};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum SliderBinding {
+    #[default]
     None,
     Volume,
     DisplayBrightness,
@@ -18,13 +19,10 @@ pub enum SliderBinding {
     SwitchDesktops,
     UndoRedo,
     MediaScrub,
-    Custom { up: PadAction, down: PadAction },
-}
-
-impl Default for SliderBinding {
-    fn default() -> Self {
-        Self::None
-    }
+    Custom {
+        up: PadAction,
+        down: PadAction,
+    },
 }
 
 impl SliderBinding {

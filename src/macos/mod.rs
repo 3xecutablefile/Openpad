@@ -7,6 +7,7 @@ mod permissions;
 mod safety;
 mod store;
 mod system;
+mod trackpad_view;
 mod updater;
 mod window;
 

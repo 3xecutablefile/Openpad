@@ -54,7 +54,11 @@ impl UnistrokeRecognizer {
                 Self::path_distance(candidate, &template.points)
             };
             let score = (1.0 - distance / Self::half_diagonal()).max(0.0);
-            if best.as_ref().map(|current| score > current.score).unwrap_or(true) {
+            if best
+                .as_ref()
+                .map(|current| score > current.score)
+                .unwrap_or(true)
+            {
                 best = Some(RecognitionResult {
                     name: template.name.clone(),
                     score,
@@ -216,7 +220,9 @@ impl UnistrokeRecognizer {
         let center = Self::centroid(points);
         points
             .iter()
-            .map(|point| PadPoint::new(point.x + origin.x - center.x, point.y + origin.y - center.y))
+            .map(|point| {
+                PadPoint::new(point.x + origin.x - center.x, point.y + origin.y - center.y)
+            })
             .collect()
     }
 
@@ -280,7 +286,11 @@ pub struct UnistrokeTemplate {
 }
 
 impl UnistrokeTemplate {
-    pub fn new(name: impl Into<String>, raw_points: Vec<PadPoint>, rotation_invariant: bool) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        raw_points: Vec<PadPoint>,
+        rotation_invariant: bool,
+    ) -> Self {
         let points = Self::normalized(&raw_points, rotation_invariant).0;
         Self {
             id: Uuid::new_v4(),

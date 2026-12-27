@@ -59,8 +59,9 @@ impl std::ops::BitOr for ShortcutModifiers {
 }
 
 /// Every action OpenPad can fire from a button, slider step, or recognized shape.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum PadAction {
+    #[default]
     None,
     PlayPause,
     NextTrack,
@@ -97,20 +98,20 @@ pub enum PadAction {
     Minimize,
     FullScreen,
     SwitchToLastApp,
-    OpenApplication { bundle_identifier: String, name: String },
+    OpenApplication {
+        bundle_identifier: String,
+        name: String,
+    },
     OpenFile(String),
     OpenFolder(String),
     OpenURL(String),
-    KeyboardShortcut { key_code: u16, modifiers: ShortcutModifiers },
+    KeyboardShortcut {
+        key_code: u16,
+        modifiers: ShortcutModifiers,
+    },
     TypeText(String),
     RunShortcut(String),
     RunShellCommand(String),
-}
-
-impl Default for PadAction {
-    fn default() -> Self {
-        Self::None
-    }
 }
 
 impl PadAction {
@@ -156,7 +157,10 @@ impl PadAction {
             Self::OpenFile(path) => format!("Open File {}", file_name(path)),
             Self::OpenFolder(path) => format!("Open Folder {}", file_name(path)),
             Self::OpenURL(url) => format!("Open {url}"),
-            Self::KeyboardShortcut { key_code, modifiers } => {
+            Self::KeyboardShortcut {
+                key_code,
+                modifiers,
+            } => {
                 format!(
                     "Shortcut {}",
                     crate::gui_support::ShortcutFormatting::display(*key_code, *modifiers)
@@ -213,7 +217,11 @@ impl PadAction {
     }
 
     pub fn shortcut_display_name(&self) -> String {
-        if let Self::KeyboardShortcut { key_code, modifiers } = self {
+        if let Self::KeyboardShortcut {
+            key_code,
+            modifiers,
+        } = self
+        {
             crate::gui_support::ShortcutFormatting::display(*key_code, *modifiers)
         } else {
             self.display_name()
@@ -302,19 +310,26 @@ impl Serialize for PadAction {
                     name: name.clone(),
                 },
             )?,
-            Self::OpenFile(path) => map.serialize_entry("openFile", &Underscore0 { value: path })?,
+            Self::OpenFile(path) => {
+                map.serialize_entry("openFile", &Underscore0 { value: path })?
+            }
             Self::OpenFolder(path) => {
                 map.serialize_entry("openFolder", &Underscore0 { value: path })?
             }
             Self::OpenURL(url) => map.serialize_entry("openURL", &Underscore0 { value: url })?,
-            Self::KeyboardShortcut { key_code, modifiers } => map.serialize_entry(
+            Self::KeyboardShortcut {
+                key_code,
+                modifiers,
+            } => map.serialize_entry(
                 "keyboardShortcut",
                 &KeyboardShortcutPayload {
                     key_code: *key_code,
                     modifiers: *modifiers,
                 },
             )?,
-            Self::TypeText(text) => map.serialize_entry("typeText", &Underscore0 { value: text })?,
+            Self::TypeText(text) => {
+                map.serialize_entry("typeText", &Underscore0 { value: text })?
+            }
             Self::RunShortcut(name) => {
                 map.serialize_entry("runShortcut", &Underscore0 { value: name })?
             }
@@ -365,7 +380,9 @@ impl<'de> Deserialize<'de> for PadAction {
                         let _: serde_json::Value = map.next_value()?;
                         PadAction::VolumeDown
                     }
-                    "volumeSet" => PadAction::VolumeSet(map.next_value::<Underscore0<f64>>()?.value),
+                    "volumeSet" => {
+                        PadAction::VolumeSet(map.next_value::<Underscore0<f64>>()?.value)
+                    }
                     "mute" => {
                         let _: serde_json::Value = map.next_value()?;
                         PadAction::Mute
@@ -488,7 +505,9 @@ impl<'de> Deserialize<'de> for PadAction {
                             name: payload.name,
                         }
                     }
-                    "openFile" => PadAction::OpenFile(map.next_value::<Underscore0<String>>()?.value),
+                    "openFile" => {
+                        PadAction::OpenFile(map.next_value::<Underscore0<String>>()?.value)
+                    }
                     "openFolder" => {
                         PadAction::OpenFolder(map.next_value::<Underscore0<String>>()?.value)
                     }
@@ -500,7 +519,9 @@ impl<'de> Deserialize<'de> for PadAction {
                             modifiers: payload.modifiers,
                         }
                     }
-                    "typeText" => PadAction::TypeText(map.next_value::<Underscore0<String>>()?.value),
+                    "typeText" => {
+                        PadAction::TypeText(map.next_value::<Underscore0<String>>()?.value)
+                    }
                     "runShortcut" => {
                         PadAction::RunShortcut(map.next_value::<Underscore0<String>>()?.value)
                     }
@@ -554,39 +575,159 @@ pub struct ActionCatalog;
 impl ActionCatalog {
     pub fn items() -> Vec<ActionCatalogItem> {
         vec![
-            item("playPause", ActionCategory::Media, "Play/Pause", PadAction::PlayPause),
-            item("nextTrack", ActionCategory::Media, "Next Track", PadAction::NextTrack),
-            item("previousTrack", ActionCategory::Media, "Previous Track", PadAction::PreviousTrack),
-            item("volumeUp", ActionCategory::Media, "Volume Up", PadAction::VolumeUp),
-            item("volumeDown", ActionCategory::Media, "Volume Down", PadAction::VolumeDown),
+            item(
+                "playPause",
+                ActionCategory::Media,
+                "Play/Pause",
+                PadAction::PlayPause,
+            ),
+            item(
+                "nextTrack",
+                ActionCategory::Media,
+                "Next Track",
+                PadAction::NextTrack,
+            ),
+            item(
+                "previousTrack",
+                ActionCategory::Media,
+                "Previous Track",
+                PadAction::PreviousTrack,
+            ),
+            item(
+                "volumeUp",
+                ActionCategory::Media,
+                "Volume Up",
+                PadAction::VolumeUp,
+            ),
+            item(
+                "volumeDown",
+                ActionCategory::Media,
+                "Volume Down",
+                PadAction::VolumeDown,
+            ),
             item("mute", ActionCategory::Media, "Mute", PadAction::Mute),
-            item("brightnessUp", ActionCategory::Screen, "Brightness Up", PadAction::BrightnessUp),
-            item("brightnessDown", ActionCategory::Screen, "Brightness Down", PadAction::BrightnessDown),
-            item("keyboardBrightnessUp", ActionCategory::Screen, "Keyboard Brightness Up", PadAction::KeyboardBrightnessUp),
-            item("keyboardBrightnessDown", ActionCategory::Screen, "Keyboard Brightness Down", PadAction::KeyboardBrightnessDown),
-            item("sleepDisplay", ActionCategory::Screen, "Sleep Display", PadAction::SleepDisplay),
-            item("lockScreen", ActionCategory::Screen, "Lock Screen", PadAction::LockScreen),
-            item("screenshot", ActionCategory::Screen, "Screenshot", PadAction::Screenshot),
-            item("missionControl", ActionCategory::System, "Mission Control", PadAction::MissionControl),
-            item("appWindows", ActionCategory::System, "App Windows", PadAction::AppWindows),
-            item("showDesktop", ActionCategory::System, "Show Desktop", PadAction::ShowDesktop),
-            item("spotlight", ActionCategory::System, "Spotlight", PadAction::Spotlight),
+            item(
+                "brightnessUp",
+                ActionCategory::Screen,
+                "Brightness Up",
+                PadAction::BrightnessUp,
+            ),
+            item(
+                "brightnessDown",
+                ActionCategory::Screen,
+                "Brightness Down",
+                PadAction::BrightnessDown,
+            ),
+            item(
+                "keyboardBrightnessUp",
+                ActionCategory::Screen,
+                "Keyboard Brightness Up",
+                PadAction::KeyboardBrightnessUp,
+            ),
+            item(
+                "keyboardBrightnessDown",
+                ActionCategory::Screen,
+                "Keyboard Brightness Down",
+                PadAction::KeyboardBrightnessDown,
+            ),
+            item(
+                "sleepDisplay",
+                ActionCategory::Screen,
+                "Sleep Display",
+                PadAction::SleepDisplay,
+            ),
+            item(
+                "lockScreen",
+                ActionCategory::Screen,
+                "Lock Screen",
+                PadAction::LockScreen,
+            ),
+            item(
+                "screenshot",
+                ActionCategory::Screen,
+                "Screenshot",
+                PadAction::Screenshot,
+            ),
+            item(
+                "missionControl",
+                ActionCategory::System,
+                "Mission Control",
+                PadAction::MissionControl,
+            ),
+            item(
+                "appWindows",
+                ActionCategory::System,
+                "App Windows",
+                PadAction::AppWindows,
+            ),
+            item(
+                "showDesktop",
+                ActionCategory::System,
+                "Show Desktop",
+                PadAction::ShowDesktop,
+            ),
+            item(
+                "spotlight",
+                ActionCategory::System,
+                "Spotlight",
+                PadAction::Spotlight,
+            ),
             item("copy", ActionCategory::Editing, "Copy", PadAction::Copy),
             item("paste", ActionCategory::Editing, "Paste", PadAction::Paste),
             item("cut", ActionCategory::Editing, "Cut", PadAction::Cut),
             item("undo", ActionCategory::Editing, "Undo", PadAction::Undo),
             item("redo", ActionCategory::Editing, "Redo", PadAction::Redo),
-            item("selectAll", ActionCategory::Editing, "Select All", PadAction::SelectAll),
+            item(
+                "selectAll",
+                ActionCategory::Editing,
+                "Select All",
+                PadAction::SelectAll,
+            ),
             item("newTab", ActionCategory::Tabs, "New Tab", PadAction::NewTab),
-            item("closeTab", ActionCategory::Tabs, "Close Tab", PadAction::CloseTab),
-            item("nextTab", ActionCategory::Tabs, "Next Tab", PadAction::NextTab),
-            item("previousTab", ActionCategory::Tabs, "Previous Tab", PadAction::PreviousTab),
+            item(
+                "closeTab",
+                ActionCategory::Tabs,
+                "Close Tab",
+                PadAction::CloseTab,
+            ),
+            item(
+                "nextTab",
+                ActionCategory::Tabs,
+                "Next Tab",
+                PadAction::NextTab,
+            ),
+            item(
+                "previousTab",
+                ActionCategory::Tabs,
+                "Previous Tab",
+                PadAction::PreviousTab,
+            ),
             item("back", ActionCategory::Tabs, "Back", PadAction::Back),
-            item("forward", ActionCategory::Tabs, "Forward", PadAction::Forward),
+            item(
+                "forward",
+                ActionCategory::Tabs,
+                "Forward",
+                PadAction::Forward,
+            ),
             item("reload", ActionCategory::Tabs, "Reload", PadAction::Reload),
-            item("minimize", ActionCategory::Tabs, "Minimize", PadAction::Minimize),
-            item("fullScreen", ActionCategory::Tabs, "Full Screen", PadAction::FullScreen),
-            item("switchToLastApp", ActionCategory::Tabs, "Switch to Last App", PadAction::SwitchToLastApp),
+            item(
+                "minimize",
+                ActionCategory::Tabs,
+                "Minimize",
+                PadAction::Minimize,
+            ),
+            item(
+                "fullScreen",
+                ActionCategory::Tabs,
+                "Full Screen",
+                PadAction::FullScreen,
+            ),
+            item(
+                "switchToLastApp",
+                ActionCategory::Tabs,
+                "Switch to Last App",
+                PadAction::SwitchToLastApp,
+            ),
             item(
                 "openNotes",
                 ActionCategory::Open,

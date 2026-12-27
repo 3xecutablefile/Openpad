@@ -6,9 +6,17 @@ use std::process::Command;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
-    fn CGEventCreateKeyboardEvent(source: *const std::ffi::c_void, key: u16, down: bool) -> *mut std::ffi::c_void;
+    fn CGEventCreateKeyboardEvent(
+        source: *const std::ffi::c_void,
+        key: u16,
+        down: bool,
+    ) -> *mut std::ffi::c_void;
     fn CGEventSetFlags(event: *mut std::ffi::c_void, flags: u64);
-    fn CGEventKeyboardSetUnicodeString(event: *mut std::ffi::c_void, length: usize, string: *const u16);
+    fn CGEventKeyboardSetUnicodeString(
+        event: *mut std::ffi::c_void,
+        length: usize,
+        string: *const u16,
+    );
     fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
     fn CFRelease(cf: *mut std::ffi::c_void);
 }
@@ -36,8 +44,14 @@ pub fn perform(action: &PadAction) {
         PadAction::KeyboardBrightnessUp => system::nudge_keyboard_brightness(true),
         PadAction::KeyboardBrightnessDown => system::nudge_keyboard_brightness(false),
         PadAction::SleepDisplay => run("/usr/bin/pmset", &["displaysleepnow"]),
-        PadAction::LockScreen => post_shortcut(12, ShortcutModifiers::COMMAND.union(ShortcutModifiers::CONTROL)),
-        PadAction::Screenshot => post_shortcut(21, ShortcutModifiers::COMMAND.union(ShortcutModifiers::SHIFT)),
+        PadAction::LockScreen => post_shortcut(
+            12,
+            ShortcutModifiers::COMMAND.union(ShortcutModifiers::CONTROL),
+        ),
+        PadAction::Screenshot => post_shortcut(
+            21,
+            ShortcutModifiers::COMMAND.union(ShortcutModifiers::SHIFT),
+        ),
         PadAction::MissionControl => open_path("/System/Applications/Mission Control.app"),
         PadAction::AppWindows => post_shortcut(125, ShortcutModifiers::CONTROL),
         PadAction::ShowDesktop => post_shortcut(103, ShortcutModifiers::FUNCTION),
@@ -46,22 +60,36 @@ pub fn perform(action: &PadAction) {
         PadAction::Paste => post_shortcut(9, ShortcutModifiers::COMMAND),
         PadAction::Cut => post_shortcut(7, ShortcutModifiers::COMMAND),
         PadAction::Undo => post_shortcut(6, ShortcutModifiers::COMMAND),
-        PadAction::Redo => post_shortcut(6, ShortcutModifiers::COMMAND.union(ShortcutModifiers::SHIFT)),
+        PadAction::Redo => post_shortcut(
+            6,
+            ShortcutModifiers::COMMAND.union(ShortcutModifiers::SHIFT),
+        ),
         PadAction::SelectAll => post_shortcut(0, ShortcutModifiers::COMMAND),
         PadAction::NewTab => post_shortcut(17, ShortcutModifiers::COMMAND),
         PadAction::CloseTab => post_shortcut(13, ShortcutModifiers::COMMAND),
         PadAction::NextTab => post_shortcut(48, ShortcutModifiers::CONTROL),
-        PadAction::PreviousTab => post_shortcut(48, ShortcutModifiers::CONTROL.union(ShortcutModifiers::SHIFT)),
+        PadAction::PreviousTab => post_shortcut(
+            48,
+            ShortcutModifiers::CONTROL.union(ShortcutModifiers::SHIFT),
+        ),
         PadAction::Back => post_shortcut(33, ShortcutModifiers::COMMAND),
         PadAction::Forward => post_shortcut(30, ShortcutModifiers::COMMAND),
         PadAction::Reload => post_shortcut(15, ShortcutModifiers::COMMAND),
         PadAction::Minimize => post_shortcut(46, ShortcutModifiers::COMMAND),
-        PadAction::FullScreen => post_shortcut(3, ShortcutModifiers::COMMAND.union(ShortcutModifiers::CONTROL)),
+        PadAction::FullScreen => post_shortcut(
+            3,
+            ShortcutModifiers::COMMAND.union(ShortcutModifiers::CONTROL),
+        ),
         PadAction::SwitchToLastApp => post_shortcut(48, ShortcutModifiers::COMMAND),
-        PadAction::OpenApplication { bundle_identifier, .. } => open_bundle(bundle_identifier),
+        PadAction::OpenApplication {
+            bundle_identifier, ..
+        } => open_bundle(bundle_identifier),
         PadAction::OpenFile(path) | PadAction::OpenFolder(path) => open_path(path),
         PadAction::OpenURL(url) => open_url(url),
-        PadAction::KeyboardShortcut { key_code, modifiers } => post_shortcut(*key_code, *modifiers),
+        PadAction::KeyboardShortcut {
+            key_code,
+            modifiers,
+        } => post_shortcut(*key_code, *modifiers),
         PadAction::TypeText(text) => type_text(text),
         PadAction::RunShortcut(name) => run("/usr/bin/shortcuts", &["run", name]),
         PadAction::RunShellCommand(command) => run("/bin/zsh", &["-lc", command]),
@@ -128,7 +156,8 @@ fn type_text(text: &str) {
 
 fn open_bundle(bundle: &str) {
     let workspace = NSWorkspace::sharedWorkspace();
-    if let Some(url) = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle)) {
+    if let Some(url) = workspace.URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle))
+    {
         let _ = workspace.openURL(&url);
     }
 }
