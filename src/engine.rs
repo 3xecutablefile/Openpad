@@ -5,6 +5,7 @@ use crate::edge::EdgeCornerEngine;
 use crate::geometry::{GeometryMath, PadPoint};
 use crate::hud::HUDState;
 use crate::layout::{AppSettings, HUDMode, PadLayout, SliderSlot};
+use crate::level_hud::{level_hud_kind_for_binding, LevelHudKind};
 use crate::presets::PresetCatalog;
 use crate::scroll::ScrollEngine;
 use crate::shape::ShapeLibrary;
@@ -158,6 +159,21 @@ impl PadEngine {
         let output = PadEngineOutput::default();
         self.last_output = output.clone();
         output
+    }
+
+    /// Volume or display brightness while that control is actively engaged.
+    /// Idle, launch, draw, buttons, and unrelated sliders return `None`.
+    pub fn active_level_hud(&self) -> Option<LevelHudKind> {
+        if self.settings.paused {
+            return None;
+        }
+        if !self.trigger_held {
+            return self.edge.active_level_hud();
+        }
+        let layout = self.current_layout();
+        layout
+            .slider(self.active_zone)
+            .and_then(|slot| level_hud_kind_for_binding(&slot.binding))
     }
 
     pub fn handle_frame(&mut self, frame: &TrackpadFrame) -> PadEngineOutput {

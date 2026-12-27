@@ -1,9 +1,11 @@
 use crate::macos::actions;
 use crate::macos::event_tap;
 use crate::macos::hud;
+use crate::macos::level_hud;
 use crate::macos::multitouch::{self, EDGE_LISTEN, EDGE_SLIDE_ACTIVE, PAD_ACTIVE};
 use crate::macos::permissions;
 use crate::macos::store;
+use crate::macos::system;
 use crate::macos::updater;
 use crate::macos::window;
 use objc2::rc::Retained;
@@ -17,10 +19,11 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{ns_string, NSNotification, NSObject, NSObjectProtocol, NSString};
 use openpad_core::{
-    cursor_freeze::pad_is_engaged, ActivityKind, ActivityLog, AppSettings, CloseWindowBehavior,
-    ConfigArchive, CustomPresetLibrary, EdgeRegion, HUDMode, HUDState, ModifierKey, PadAction,
-    PadEngine, PadLayout, PresetCatalog, ShapeLibrary, SliderBinding, TrackpadFrame, TriggerGate,
-    TriggerMode, ZoneEnablement,
+    cursor_freeze::pad_is_engaged, level_hud_kind_for_action, level_hud_should_present,
+    ActivityKind, ActivityLog, AppSettings, CloseWindowBehavior, ConfigArchive,
+    CustomPresetLibrary, EdgeRegion, HUDMode, HUDState, LevelHudKind, LevelHudPresentation,
+    ModifierKey, PadAction, PadEngine, PadLayout, PresetCatalog, ShapeLibrary, SliderBinding,
+    TrackpadFrame, TriggerGate, TriggerMode, ZoneEnablement,
 };
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
@@ -467,6 +470,7 @@ fn handle_pending() {
         .unwrap_or(false);
     if escape {
         with_state(deactivate_from_escape);
+        level_hud::hide_now();
     }
     if let Some(frame) = PENDING_FRAME.lock().ok().and_then(|mut slot| slot.take()) {
         with_state(|state| {
@@ -507,6 +511,28 @@ fn deactivate_from_escape(state: &mut AppState) {
     apply_output(state, output);
 }
 
+fn present_level_hud(state: &AppState, actions: &[PadAction]) {
+    if state.settings.paused {
+        level_hud::hide_now();
+        return;
+    }
+    let Some(kind) = level_hud_should_present(state.engine.active_level_hud(), actions) else {
+        return;
+    };
+    level_hud::show(live_level_presentation(kind));
+}
+
+fn live_level_presentation(kind: LevelHudKind) -> LevelHudPresentation {
+    match kind {
+        LevelHudKind::Volume => {
+            LevelHudPresentation::new(kind, f64::from(system::volume()), system::is_muted())
+        }
+        LevelHudKind::Brightness => {
+            LevelHudPresentation::new(kind, f64::from(system::brightness()), false)
+        }
+    }
+}
+
 fn apply_output(state: &mut AppState, output: openpad_core::PadEngineOutput) {
     let pad_active = pad_is_engaged(state.engine.trigger_held, state.settings.paused);
     PAD_ACTIVE.store(pad_active, Ordering::Relaxed);
@@ -540,6 +566,7 @@ fn apply_output(state: &mut AppState, output: openpad_core::PadEngineOutput) {
                 .append(ActivityKind::Action, action.display_name());
         }
     }
+    present_level_hud(state, &output.actions);
     state.hud = output.hud;
     if pad_active {
         hud::update(
@@ -575,6 +602,9 @@ fn apply_runtime_with_login(state: &mut AppState, force_login_sync: bool) {
             event_tap::set_freeze_wanted(false);
             event_tap::set_engine_suppress(false);
             hud::hide();
+        }
+        if state.settings.paused {
+            level_hud::hide_now();
         }
     }
     window::apply_close_policy(
@@ -626,6 +656,9 @@ pub fn recheck_permission() {
 
 pub fn test_action(action: PadAction) {
     actions::perform(&action);
+    if let Some(kind) = level_hud_kind_for_action(&action) {
+        level_hud::show(live_level_presentation(kind));
+    }
     with_state(|state| {
         state.log.append(
             ActivityKind::Action,
@@ -965,6 +998,7 @@ define_class!(
                 event_tap::stop();
                 multitouch::stop();
                 hud::hide();
+                level_hud::hide_now();
                 with_state(|state| store::save(&state.settings));
             });
         }

@@ -4,6 +4,7 @@ use crate::action::PadAction;
 use crate::binding::SliderBinding;
 use crate::geometry::{GeometryMath, PadPoint};
 use crate::hud::HUDState;
+use crate::level_hud::{level_hud_kind_for_binding, LevelHudKind};
 use crate::scroll::ScrollEngine;
 use crate::slider::{SliderConfiguration, SliderEngine};
 use crate::trackpad::{TrackpadFrame, TrackpadTouch};
@@ -322,6 +323,15 @@ impl EdgeCornerEngine {
         self.state = GestureState::Idle;
         self.slider.end();
         self.scroll.end();
+    }
+
+    pub fn active_level_hud(&self) -> Option<LevelHudKind> {
+        match self.state {
+            GestureState::Sliding { region, .. } => {
+                level_hud_kind_for_binding(&self.settings.edge_binding(region))
+            }
+            _ => None,
+        }
     }
 
     pub fn handle_frame(&mut self, frame: &TrackpadFrame) -> EdgeEngineOutput {

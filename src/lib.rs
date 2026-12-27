@@ -11,6 +11,7 @@ pub mod geometry;
 pub mod gui_support;
 pub mod hud;
 pub mod layout;
+pub mod level_hud;
 pub mod modifier;
 pub mod opensuite;
 pub mod panic_log;
@@ -42,6 +43,13 @@ pub use gui_support::{
 };
 pub use hud::HUDState;
 pub use layout::{AppLayoutRule, AppSettings, HUDMode, HUDPosition, PadLayout, SliderSlot};
+pub use level_hud::{
+    clamp_level, fill_ratio, level_hud_kind_for_action, level_hud_kind_for_actions,
+    level_hud_kind_for_binding, level_hud_should_present, level_hud_visible_at_launch,
+    right_edge_level_hud_frame, right_edge_level_hud_frame_with_size, vertical_fill_height,
+    LevelHudHideTimer, LevelHudKind, LevelHudPresentation, LEVEL_HUD_FADE_SECS, LEVEL_HUD_HEIGHT,
+    LEVEL_HUD_HIDE_DELAY_SECS, LEVEL_HUD_RIGHT_INSET, LEVEL_HUD_WIDTH,
+};
 pub use modifier::ModifierKey;
 pub use opensuite::OpenSuiteConfig;
 pub use panic_log::{
