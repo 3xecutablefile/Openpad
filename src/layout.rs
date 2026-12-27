@@ -215,6 +215,8 @@ pub struct AppSettings {
     pub freeze_cursor_while_active: bool,
     pub edge_gestures: EdgeGestureSettings,
     pub check_for_updates: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped_update_version: Option<String>,
 }
 
 impl AppSettings {
@@ -243,6 +245,7 @@ impl AppSettings {
             freeze_cursor_while_active: true,
             edge_gestures: EdgeGestureSettings::default(),
             check_for_updates: true,
+            skipped_update_version: None,
         }
     }
 
@@ -381,6 +384,7 @@ impl<'de> Deserialize<'de> for AppSettings {
             freeze_cursor_while_active: Option<bool>,
             edge_gestures: Option<EdgeGestureSettings>,
             check_for_updates: Option<bool>,
+            skipped_update_version: Option<String>,
         }
         let raw = Raw::deserialize(deserializer)?;
         let layouts = raw.layouts.unwrap_or_default();
@@ -414,6 +418,9 @@ impl<'de> Deserialize<'de> for AppSettings {
             freeze_cursor_while_active: raw.freeze_cursor_while_active.unwrap_or(true),
             edge_gestures: raw.edge_gestures.unwrap_or_default().clamped(),
             check_for_updates: raw.check_for_updates.unwrap_or(true),
+            skipped_update_version: raw
+                .skipped_update_version
+                .filter(|version| !version.trim().is_empty()),
         })
     }
 }

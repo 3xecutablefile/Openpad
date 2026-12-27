@@ -5,8 +5,9 @@ use objc2::{class, msg_send, sel, MainThreadMarker};
 use objc2_foundation::{ns_string, NSString};
 use openpad_core::{UpdateCatalog, UpdateError};
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -15,8 +16,18 @@ static STATUS: Mutex<String> = Mutex::new(String::new());
 
 static CHECK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static APPLY_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static DEFERRED_UPDATE_VERSION: Mutex<Option<String>> = Mutex::new(None);
 
 const ALERT_FIRST_BUTTON: isize = 1000;
+const ALERT_SECOND_BUTTON: isize = 1001;
+const ALERT_THIRD_BUTTON: isize = 1002;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UpdatePromptChoice {
+    Install,
+    Later,
+    Skip,
+}
 
 pub fn current_version() -> String {
     bundle_version().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
@@ -76,8 +87,20 @@ fn present_result(result: Result<openpad_core::ReleaseInfo, String>, manual: boo
             if UpdateCatalog::is_newer(&current_version(), &release.version) {
                 set_status(format!("OpenPad {} is available", release.version));
                 crate::macos::window::refresh_if_visible();
-                if confirm_update(&release.version) {
-                    apply_update(release);
+                let skipped = crate::macos::store::load().skipped_update_version;
+                let deferred = deferred_update_version();
+                if UpdateCatalog::should_prompt_for_update(
+                    &current_version(),
+                    &release.version,
+                    skipped.as_deref(),
+                    deferred.as_deref(),
+                    manual,
+                ) {
+                    match confirm_update(&release.version) {
+                        UpdatePromptChoice::Install => apply_update(release),
+                        UpdatePromptChoice::Later => remember_deferred_version(&release.version),
+                        UpdatePromptChoice::Skip => skip_update_version(&release.version),
+                    }
                 }
             } else {
                 set_status(format!("Up to date ({})", current_version()));
@@ -101,13 +124,41 @@ fn present_result(result: Result<openpad_core::ReleaseInfo, String>, manual: boo
     }
 }
 
-fn confirm_update(version: &str) -> bool {
-    alert_choice(
+fn confirm_update(version: &str) -> UpdatePromptChoice {
+    match alert_buttons(
         &format!("OpenPad {version} is available"),
         "Download the GitHub release, verify SHA256SUMS.txt, and replace this copy of OpenPad?",
         "Install Update",
         Some("Later"),
-    )
+        Some("Skip This Version"),
+    ) {
+        ALERT_FIRST_BUTTON => UpdatePromptChoice::Install,
+        ALERT_THIRD_BUTTON => UpdatePromptChoice::Skip,
+        ALERT_SECOND_BUTTON => UpdatePromptChoice::Later,
+        _ => UpdatePromptChoice::Later,
+    }
+}
+
+fn deferred_update_version() -> Option<String> {
+    DEFERRED_UPDATE_VERSION
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+}
+
+fn remember_deferred_version(version: &str) {
+    if let Ok(mut slot) = DEFERRED_UPDATE_VERSION.lock() {
+        *slot = Some(version.to_string());
+    }
+    set_status(format!("OpenPad {version} is available"));
+}
+
+fn skip_update_version(version: &str) {
+    remember_deferred_version(version);
+    let mut settings = crate::macos::store::load();
+    settings.skipped_update_version = Some(version.to_string());
+    crate::macos::store::save(&settings);
+    set_status(format!("Skipping OpenPad {version}"));
 }
 
 fn apply_update(release: openpad_core::ReleaseInfo) {
@@ -118,7 +169,17 @@ fn apply_update(release: openpad_core::ReleaseInfo) {
         let result = install_release(&release);
         APPLY_IN_FLIGHT.store(false, Ordering::SeqCst);
         dispatch_main(move || match result {
-            Ok(()) => relaunch(),
+            Ok(()) => {
+                if let Err(error) = relaunch() {
+                    safety::log_line(&format!("OpenPad relaunch failed: {error}"));
+                    alert(
+                        "Update installed",
+                        &format!(
+                            "OpenPad was updated, but it could not relaunch automatically: {error}"
+                        ),
+                    );
+                }
+            }
             Err(error) => {
                 safety::log_line(&format!("OpenPad update failed: {error}"));
                 alert("Update failed", &error);
@@ -164,41 +225,72 @@ fn install_release(release: &openpad_core::ReleaseInfo) -> Result<(), String> {
     if !unpacked.join("Contents/MacOS/OpenPad").exists() {
         return Err("The update archive did not contain OpenPad.app".into());
     }
+    let plist_path = unpacked.join("Contents/Info.plist");
+    let plist = fs::read_to_string(&plist_path)
+        .map_err(|error| format!("Could not read the update Info.plist: {error}"))?;
+    UpdateCatalog::validate_unpacked_bundle(&plist, &release.version, &current_version())?;
     replace_bundle(&unpacked, &bundle)?;
-    let _ = Command::new("/usr/bin/xattr")
+    match Command::new("/usr/bin/xattr")
         .args(["-cr"])
         .arg(&bundle)
-        .status();
+        .status()
+    {
+        Ok(status) if status.success() => {}
+        Ok(status) => {
+            safety::log_line(&format!(
+                "OpenPad update installed, but xattr -cr exited with {status}"
+            ));
+        }
+        Err(error) => {
+            safety::log_line(&format!(
+                "OpenPad update installed, but xattr -cr could not run: {error}"
+            ));
+        }
+    }
     let _ = fs::remove_dir_all(&work);
     Ok(())
 }
 
 fn replace_bundle(source: &Path, destination: &Path) -> Result<(), String> {
-    let backup = destination.with_extension("app.old");
-    let _ = fs::remove_dir_all(&backup);
-    if destination.exists() {
-        fs::rename(destination, &backup).map_err(|error| error.to_string())?;
-    }
-    let status = Command::new("/usr/bin/ditto")
-        .arg(source)
-        .arg(destination)
-        .status()
-        .map_err(|error| error.to_string())?;
-    if !status.success() {
-        let _ = fs::rename(&backup, destination);
-        return Err("Could not install the new OpenPad.app".into());
-    }
-    let _ = fs::remove_dir_all(&backup);
-    Ok(())
+    UpdateCatalog::replace_bundle_with(source, destination, |source, destination| {
+        let status = Command::new("/usr/bin/ditto")
+            .arg(source)
+            .arg(destination)
+            .status()
+            .map_err(|error| error.to_string())?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("Could not install the new OpenPad.app".into())
+        }
+    })
 }
 
-fn relaunch() {
-    if let Some(bundle) = current_bundle() {
-        let _ = Command::new("/usr/bin/open").arg(bundle).spawn();
-    }
+fn relaunch() -> Result<(), String> {
+    let bundle = current_bundle().ok_or_else(|| {
+        "OpenPad is not running from an app bundle, so it cannot relaunch itself.".to_string()
+    })?;
+    spawn_relaunch_helper(&bundle)?;
     if let Some(mtm) = MainThreadMarker::new() {
         objc2_app_kit::NSApplication::sharedApplication(mtm).terminate(None);
     }
+    Ok(())
+}
+
+fn spawn_relaunch_helper(bundle: &Path) -> Result<(), String> {
+    let (program, args) =
+        UpdateCatalog::relaunch_helper_command(std::process::id(), &bundle.to_string_lossy());
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    command
+        .spawn()
+        .map_err(|error| format!("Could not start the relaunch helper: {error}"))?;
+    Ok(())
 }
 
 fn curl_text(url: &str) -> Result<String, String> {
@@ -277,14 +369,20 @@ fn current_bundle() -> Option<PathBuf> {
 }
 
 fn alert(title: &str, message: &str) {
-    let _ = alert_choice(title, message, "OK", None);
+    let _ = alert_buttons(title, message, "OK", None, None);
 }
 
-fn alert_choice(title: &str, message: &str, primary: &str, secondary: Option<&str>) -> bool {
+fn alert_buttons(
+    title: &str,
+    message: &str,
+    primary: &str,
+    secondary: Option<&str>,
+    tertiary: Option<&str>,
+) -> isize {
     unsafe {
         let alert: Option<Retained<AnyObject>> = msg_send![class!(NSAlert), new];
         let Some(alert) = alert else {
-            return false;
+            return 0;
         };
         let _: () = msg_send![&alert, setMessageText: &*NSString::from_str(title)];
         let _: () = msg_send![&alert, setInformativeText: &*NSString::from_str(message)];
@@ -294,8 +392,11 @@ fn alert_choice(title: &str, message: &str, primary: &str, secondary: Option<&st
             let _: Option<Retained<AnyObject>> =
                 msg_send![&alert, addButtonWithTitle: &*NSString::from_str(secondary)];
         }
-        let result: isize = msg_send![&alert, runModal];
-        result == ALERT_FIRST_BUTTON
+        if let Some(tertiary) = tertiary {
+            let _: Option<Retained<AnyObject>> =
+                msg_send![&alert, addButtonWithTitle: &*NSString::from_str(tertiary)];
+        }
+        msg_send![&alert, runModal]
     }
 }
 
