@@ -22,6 +22,7 @@ pub mod trackpad;
 pub mod ui;
 pub mod unistroke;
 pub mod update;
+pub mod window_lifecycle;
 pub mod zone;
 
 pub use action::{ActionCatalog, ActionCatalogItem, ActionCategory, PadAction, ShortcutModifiers};
@@ -59,4 +60,9 @@ pub use ui::{
 };
 pub use unistroke::{RecognitionResult, UnistrokeRecognizer, UnistrokeTemplate};
 pub use update::{ReleaseInfo, UpdateCatalog, UpdateError};
+pub use window_lifecycle::{
+    accessibility_notification_should_refresh_window, retained_handle_survives_close,
+    should_refresh_visible_window, StoredWindowPhase, APPKIT_NSWINDOW_RELEASED_WHEN_CLOSED_DEFAULT,
+    APPKIT_PANEL_RELEASED_WHEN_CLOSED_DEFAULT, RETAINED_WINDOW_RELEASED_WHEN_CLOSED,
+};
 pub use zone::{PadZone, ZoneEnablement, ZoneHitTester, ZoneMetrics};

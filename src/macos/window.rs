@@ -9,13 +9,15 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSColor, NSFont,
     NSImage, NSPopUpButton, NSSegmentedControl, NSSwitch, NSTextField, NSTitlebarSeparatorStyle,
     NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
 use openpad_core::{
     clutching_detail, edge_slider_label, pad_status_detail, pad_status_title, permission_pill,
-    EdgeRegion, HUDMode, ModifierKey, PadAction, SettingsPane, TriggerMode,
-    OPENSUITE_CONFIG_DISPLAY,
+    should_refresh_visible_window, EdgeRegion, HUDMode, ModifierKey, PadAction, SettingsPane,
+    TriggerMode, OPENSUITE_CONFIG_DISPLAY, RETAINED_WINDOW_RELEASED_WHEN_CLOSED,
 };
 use std::cell::RefCell;
 
@@ -35,11 +37,15 @@ struct SettingsWindow {
     selected_region: EdgeRegion,
 }
 
+fn window_is_visible(window: &NSWindow) -> bool {
+    window.isVisible()
+}
+
 pub fn is_visible() -> bool {
     WINDOW.with(|cell| {
         cell.borrow()
             .as_ref()
-            .map(|ui| ui.window.isVisible())
+            .map(|ui| window_is_visible(&ui.window))
             .unwrap_or(false)
     })
 }
@@ -65,10 +71,12 @@ pub fn show() {
 
 pub fn refresh_if_visible() {
     WINDOW.with(|cell| {
-        if let Some(ui) = cell.borrow_mut().as_mut() {
-            if ui.window.isVisible() {
-                ui.rebuild();
-            }
+        let mut slot = cell.borrow_mut();
+        let Some(ui) = slot.as_mut() else {
+            return;
+        };
+        if should_refresh_visible_window(true, window_is_visible(&ui.window)) {
+            ui.rebuild();
         }
     });
 }
@@ -97,12 +105,21 @@ pub fn select_region(region: EdgeRegion) {
 }
 
 pub fn apply_close_policy(menu_bar_only: bool) {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
     if is_visible() {
         return;
     }
+    set_activation_for_closed_window(menu_bar_only);
+}
+
+fn on_settings_window_closed() {
+    let snap = app::snapshot();
+    set_activation_for_closed_window(snap.close == "Menu Bar Only");
+}
+
+fn set_activation_for_closed_window(menu_bar_only: bool) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let app = NSApplication::sharedApplication(mtm);
     if menu_bar_only {
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -138,6 +155,15 @@ impl SettingsWindow {
         window.setBackgroundColor(Some(&NSColor::clearColor()));
         window.setMinSize(NSSize::new(860.0, 640.0));
         window.center();
+        // NSWindow defaults to isReleasedWhenClosed = true. OpenPad keeps a
+        // Retained handle and later messages the window from notification
+        // callbacks, so AppKit must not release it on close.
+        unsafe {
+            window.setReleasedWhenClosed(RETAINED_WINDOW_RELEASED_WHEN_CLOSED);
+        }
+        if let Some(handler) = gui_handler(mtm) {
+            window.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*handler)));
+        }
 
         let shell = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), rect);
         shell.setMaterial(NSVisualEffectMaterial::Sidebar);
@@ -1310,6 +1336,13 @@ define_class!(
 
     unsafe impl NSObjectProtocol for GuiHandler {}
 
+    unsafe impl NSWindowDelegate for GuiHandler {
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            crate::macos::safety::guard("windowWillClose", on_settings_window_closed);
+        }
+    }
+
     impl GuiHandler {
         #[unsafe(method(refreshWindow:))]
         fn refresh_window(&self, _sender: &AnyObject) {
@@ -1324,7 +1357,9 @@ define_class!(
                     if let Ok(mut slot) = cell.try_borrow_mut() {
                         if let Some(ui) = slot.as_mut() {
                             ui.pane = SettingsPane::from_index(tag);
-                            ui.rebuild();
+                            if should_refresh_visible_window(true, window_is_visible(&ui.window)) {
+                                ui.rebuild();
+                            }
                         }
                     }
                 });
@@ -1541,4 +1576,29 @@ pub fn gui_handler(mtm: MainThreadMarker) -> Option<Retained<GuiHandler>> {
         }
         slot.as_ref().cloned()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use openpad_core::{
+        accessibility_notification_should_refresh_window, should_refresh_visible_window,
+        StoredWindowPhase, RETAINED_WINDOW_RELEASED_WHEN_CLOSED,
+    };
+
+    #[test]
+    fn settings_window_refresh_requires_a_live_visible_handle() {
+        assert!(!should_refresh_visible_window(false, false));
+        assert!(!should_refresh_visible_window(true, false));
+        assert!(should_refresh_visible_window(true, true));
+    }
+
+    #[test]
+    fn accessibility_notification_after_close_does_not_rebuild() {
+        let phase = StoredWindowPhase::Visible.after_close(RETAINED_WINDOW_RELEASED_WHEN_CLOSED);
+        assert!(phase.can_message());
+        assert!(!accessibility_notification_should_refresh_window(
+            true,
+            phase.should_refresh()
+        ));
+    }
 }
