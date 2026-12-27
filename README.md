@@ -69,7 +69,7 @@ This mode is off until you enable it from the menu bar or **Open OpenPad… → 
 | Double-tap **bottom-left** | Lock Screen |
 | Double-tap **bottom-right** | Spotlight |
 
-A tap or click that starts on an edge still behaves like a normal trackpad. Only a slide that begins in the thin edge strip captures the pointer. Edge width, sensitivity, and corner actions are configurable. While Right Option (or the chosen trigger) is held, OpenPad uses the 4-zone pad and ignores these always-on gestures.
+A tap or click that starts on an edge still behaves like a normal trackpad. Only a slide that begins in the thin edge strip captures the pointer. Edge width, sensitivity, edge slider bindings, and corner actions are configurable from the Trackpad pane and apply immediately. While Right Option (or the chosen trigger) is held, OpenPad uses the 4-zone pad and ignores these always-on gestures.
 
 ## 21 presets
 
@@ -122,7 +122,7 @@ Without that permission, volume, brightness, playback, Mission Control, and open
 Choose **Open OpenPad…** in the menu bar to open a native AppKit window with a translucent titlebar and three panes:
 
 - **Draw** — Active/Idle/Paused status, pause/resume, Accessibility permission pill, freeze cursor, continuous clutching, trigger key, hold vs toggle, haptics, HUD, hold-to-pad zones, the centered top button, presets, and shapes.
-- **Trackpad** — an interactive trackpad diagram for the four edge sliders and four corner double-taps, plus edge width, sensitivity, and hold-to-pad slider bindings.
+- **Trackpad** — an interactive landscape trackpad diagram for the four edge sliders and four corner double-taps, plus edge width, sensitivity, always-on edge bindings, and hold-to-pad slider bindings.
 - **Settings** — Launch at Login, Dock vs menu-bar-only, shared OpenSuite config path (`~/.config/opensuite/config.json`), version, **Check for Updates**, export/import JSON, reset, permission help, and the activity log.
 
 ## Use it

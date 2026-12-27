@@ -1,7 +1,8 @@
 use openpad_core::{
-    edge_slider_label, next_slider_binding, pad_status_title, permission_pill, EdgeGestureSettings,
-    EdgeHitTester, EdgeRegion, PadPoint, PadRect, SettingsPane, SliderBinding, TrackpadDiagram,
-    OPENSUITE_CONFIG_DISPLAY,
+    diagram_region_label, edge_slider_label, landscape_trackpad_frame, next_slider_binding,
+    pad_status_title, permission_pill, stepper_controls_overlap, EdgeGestureSettings,
+    EdgeHitTester, EdgeRegion, PadAction, PadPoint, PadRect, SettingsPane, SliderBinding,
+    TrackpadDiagram, OPENSUITE_CONFIG_DISPLAY, TRACKPAD_DIAGRAM_ASPECT,
 };
 
 #[test]
@@ -132,4 +133,81 @@ fn slider_bindings_cycle_through_every_standard_action() {
         next_slider_binding(&SliderBinding::MediaScrub),
         SliderBinding::None
     );
+}
+
+#[test]
+fn trackpad_diagram_uses_a_landscape_macbook_aspect_ratio() {
+    assert!((TRACKPAD_DIAGRAM_ASPECT - 1.55).abs() < 0.001);
+    let frame = landscape_trackpad_frame(398.0, 390.0);
+    assert!(frame.width >= 340.0 && frame.width <= 400.0, "{frame:?}");
+    assert!(frame.height >= 220.0 && frame.height <= 260.0, "{frame:?}");
+    assert!(
+        (frame.width / frame.height - TRACKPAD_DIAGRAM_ASPECT).abs() < 0.02,
+        "{frame:?}"
+    );
+    assert!(frame.width > frame.height, "{frame:?}");
+
+    let tall = landscape_trackpad_frame(398.0, 520.0);
+    assert!(tall.width > tall.height, "{tall:?}");
+    assert!((tall.width / tall.height - TRACKPAD_DIAGRAM_ASPECT).abs() < 0.02);
+}
+
+#[test]
+fn diagram_labels_are_never_truncated() {
+    let settings = EdgeGestureSettings::default();
+    let labels = [
+        diagram_region_label(EdgeRegion::Left, &settings),
+        diagram_region_label(EdgeRegion::Right, &settings),
+        diagram_region_label(EdgeRegion::Top, &settings),
+        diagram_region_label(EdgeRegion::Bottom, &settings),
+        diagram_region_label(EdgeRegion::TopLeft, &settings),
+        diagram_region_label(EdgeRegion::TopRight, &settings),
+        diagram_region_label(EdgeRegion::BottomLeft, &settings),
+        diagram_region_label(EdgeRegion::BottomRight, &settings),
+    ];
+    for label in labels {
+        assert!(!label.contains('…'), "{label}");
+        assert!(!label.contains("..."), "{label}");
+        assert!(!label.is_empty());
+    }
+    assert_eq!(
+        diagram_region_label(EdgeRegion::TopLeft, &settings),
+        "Mission Control"
+    );
+    assert_eq!(
+        diagram_region_label(EdgeRegion::TopRight, &settings),
+        "Mute"
+    );
+    assert_eq!(
+        diagram_region_label(EdgeRegion::BottomLeft, &settings),
+        "Lock Screen"
+    );
+    assert_eq!(
+        diagram_region_label(EdgeRegion::BottomRight, &settings),
+        "Spotlight"
+    );
+    assert_eq!(
+        diagram_region_label(EdgeRegion::Left, &settings),
+        "Brightness"
+    );
+    assert_eq!(diagram_region_label(EdgeRegion::Right, &settings), "Volume");
+
+    let mut custom = settings;
+    custom.top_left = PadAction::PlayPause;
+    custom.left = SliderBinding::Volume;
+    assert_eq!(
+        diagram_region_label(EdgeRegion::TopLeft, &custom),
+        "Play/Pause"
+    );
+    assert_eq!(diagram_region_label(EdgeRegion::Left, &custom), "Volume");
+}
+
+#[test]
+fn edge_steppers_never_overlap_at_common_card_widths() {
+    for width in [360.0, 398.0, 430.0, 480.0, 520.0] {
+        assert!(
+            !stepper_controls_overlap(width),
+            "stepper controls overlap at card width {width}"
+        );
+    }
 }

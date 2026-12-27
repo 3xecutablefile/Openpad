@@ -107,6 +107,100 @@ pub fn edge_slider_label(region: EdgeRegion) -> &'static str {
     }
 }
 
+/// Landscape MacBook trackpad width:height.
+pub const TRACKPAD_DIAGRAM_ASPECT: f64 = 1.55;
+
+pub fn landscape_trackpad_frame(available_width: f64, available_height: f64) -> PadRect {
+    let max_width = available_width.clamp(1.0, 400.0);
+    let max_height = available_height.clamp(1.0, 260.0);
+    let mut width = max_width.min(400.0);
+    let mut height = width / TRACKPAD_DIAGRAM_ASPECT;
+    if height > max_height {
+        height = max_height;
+        width = height * TRACKPAD_DIAGRAM_ASPECT;
+    }
+    if available_height >= 220.0
+        && height < 220.0
+        && available_width >= 220.0 * TRACKPAD_DIAGRAM_ASPECT
+    {
+        height = 220.0_f64.min(max_height);
+        width = (height * TRACKPAD_DIAGRAM_ASPECT).min(max_width);
+        height = width / TRACKPAD_DIAGRAM_ASPECT;
+    }
+    if available_width >= 340.0 && width < 340.0 && max_height * TRACKPAD_DIAGRAM_ASPECT >= 340.0 {
+        width = 340.0_f64.min(max_width);
+        height = width / TRACKPAD_DIAGRAM_ASPECT;
+        if height > max_height {
+            height = max_height;
+            width = height * TRACKPAD_DIAGRAM_ASPECT;
+        }
+    }
+    PadRect::new(0.0, 0.0, width.max(1.0), height.max(1.0))
+}
+
+pub fn diagram_region_label(region: EdgeRegion, settings: &EdgeGestureSettings) -> String {
+    if region.is_corner() {
+        return settings.corner_action(region).display_name();
+    }
+    match settings.edge_binding(region) {
+        SliderBinding::DisplayBrightness => "Brightness".into(),
+        SliderBinding::KeyboardBrightness => "Keyboard".into(),
+        other => other.display_name().to_string(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepperControlLayout {
+    pub edge_label_x: f64,
+    pub edge_label_w: f64,
+    pub edge_minus_x: f64,
+    pub edge_plus_x: f64,
+    pub sensitivity_label_x: f64,
+    pub sensitivity_label_w: f64,
+    pub sensitivity_minus_x: f64,
+    pub sensitivity_plus_x: f64,
+    pub button_w: f64,
+    pub row_y: f64,
+}
+
+pub fn edge_stepper_layout(card_width: f64) -> StepperControlLayout {
+    let button_w = 32.0;
+    let gap = 8.0;
+    let inset = 16.0;
+    let usable = (card_width - inset * 2.0).max(240.0);
+    let half = usable / 2.0;
+    let edge_label_x = inset;
+    let edge_minus_x = inset + half - button_w * 2.0 - gap;
+    let edge_plus_x = edge_minus_x + button_w + 4.0;
+    let edge_label_w = (edge_minus_x - edge_label_x - gap).max(72.0);
+    let sensitivity_label_x = inset + half + gap;
+    let sensitivity_plus_x = card_width - inset - button_w;
+    let sensitivity_minus_x = sensitivity_plus_x - button_w - 4.0;
+    let sensitivity_label_w = (sensitivity_minus_x - sensitivity_label_x - gap).max(88.0);
+    StepperControlLayout {
+        edge_label_x,
+        edge_label_w,
+        edge_minus_x,
+        edge_plus_x,
+        sensitivity_label_x,
+        sensitivity_label_w,
+        sensitivity_minus_x,
+        sensitivity_plus_x,
+        button_w,
+        row_y: 48.0,
+    }
+}
+
+pub fn stepper_controls_overlap(card_width: f64) -> bool {
+    let layout = edge_stepper_layout(card_width);
+    let edge_label_end = layout.edge_label_x + layout.edge_label_w;
+    let sensitivity_label_end = layout.sensitivity_label_x + layout.sensitivity_label_w;
+    edge_label_end > layout.edge_minus_x
+        || layout.edge_plus_x + layout.button_w > layout.sensitivity_label_x
+        || sensitivity_label_end > layout.sensitivity_minus_x
+        || layout.sensitivity_plus_x + layout.button_w > card_width - 8.0
+}
+
 pub fn next_slider_binding(current: &SliderBinding) -> SliderBinding {
     const CHOICES: [SliderBinding; 11] = [
         SliderBinding::None,

@@ -14,7 +14,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use openpad_core::{
     clutching_detail, edge_slider_label, pad_status_detail, pad_status_title, permission_pill,
-    EdgeRegion, HUDMode, ModifierKey, PadAction, PresetCatalog, SettingsPane, TriggerMode,
+    EdgeRegion, HUDMode, ModifierKey, PadAction, SettingsPane, TriggerMode,
     OPENSUITE_CONFIG_DISPLAY,
 };
 use std::cell::RefCell;
@@ -331,7 +331,10 @@ impl SettingsWindow {
             118.0,
             left_w - 40.0,
             36.0,
-            &format!("Layout: {}    Shapes: {}", snap.layout_name, snap.shapes),
+            &format!(
+                "Preset: {}    Live pad: {}    Shapes: {}",
+                snap.default_layout_name, snap.layout_name, snap.shapes
+            ),
             12.0,
         );
         status.addSubview(&layout_line);
@@ -521,11 +524,11 @@ impl SettingsWindow {
 
         controls.addSubview(&caption(mtm, 16.0, y, 120.0, "Preset"));
         let preset = popup(mtm, 140.0, y - 4.0, right_w - 156.0, sel!(choosePreset:));
-        for item in PresetCatalog::STARTER
-            .iter()
-            .chain(PresetCatalog::ALL.iter())
-        {
-            preset.addItemWithTitle(&NSString::from_str(item.name));
+        for title in &snap.preset_titles {
+            preset.addItemWithTitle(&NSString::from_str(title));
+        }
+        if snap.preset_index < snap.preset_titles.len() {
+            preset.selectItemAtIndex(snap.preset_index as isize);
         }
         controls.addSubview(&preset);
         y -= 36.0;
@@ -596,22 +599,14 @@ impl SettingsWindow {
         left.addSubview(&enable.0);
         left.addSubview(&enable.1);
 
+        let diagram_area_h = (card_h - 250.0).max(248.0);
         let diagram = TrackpadDiagramView::create(
             mtm,
             NSRect::new(
-                NSPoint::new(16.0, 86.0),
-                NSSize::new(left_w - 32.0, card_h - 210.0),
+                NSPoint::new(16.0, 92.0),
+                NSSize::new(left_w - 32.0, diagram_area_h),
             ),
-            openpad_core::EdgeGestureSettings {
-                enabled: snap.edge_enabled,
-                edge_width: snap.edge_width,
-                corner_size: snap.corner_size,
-                sensitivity: snap.edge_sensitivity,
-                top_left: openpad_core::PadAction::None,
-                top_right: openpad_core::PadAction::None,
-                bottom_left: openpad_core::PadAction::None,
-                bottom_right: openpad_core::PadAction::None,
-            },
+            snap.edge_settings.clone(),
             self.selected_region,
             snap.edge_enabled,
             [
@@ -624,18 +619,19 @@ impl SettingsWindow {
         let diagram_view: &NSView = &diagram;
         left.addSubview(diagram_view);
 
+        let steppers = openpad_core::edge_stepper_layout(left_w);
         left.addSubview(&caption(
             mtm,
-            16.0,
-            52.0,
-            140.0,
+            steppers.edge_label_x,
+            56.0,
+            steppers.edge_label_w,
             &format!("Edge width  {:.2}", snap.edge_width),
         ));
         left.addSubview(&push_button(
             mtm,
-            168.0,
-            48.0,
-            36.0,
+            steppers.edge_minus_x,
+            steppers.row_y,
+            steppers.button_w,
             24.0,
             "−",
             sel!(edgeWidthDown:),
@@ -643,9 +639,9 @@ impl SettingsWindow {
         ));
         left.addSubview(&push_button(
             mtm,
-            208.0,
-            48.0,
-            36.0,
+            steppers.edge_plus_x,
+            steppers.row_y,
+            steppers.button_w,
             24.0,
             "+",
             sel!(edgeWidthUp:),
@@ -653,16 +649,16 @@ impl SettingsWindow {
         ));
         left.addSubview(&caption(
             mtm,
-            258.0,
-            52.0,
-            150.0,
+            steppers.sensitivity_label_x,
+            56.0,
+            steppers.sensitivity_label_w,
             &format!("Sensitivity  {:.2}", snap.edge_sensitivity),
         ));
         left.addSubview(&push_button(
             mtm,
-            left_w - 92.0,
-            48.0,
-            36.0,
+            steppers.sensitivity_minus_x,
+            steppers.row_y,
+            steppers.button_w,
             24.0,
             "−",
             sel!(edgeSensDown:),
@@ -670,13 +666,27 @@ impl SettingsWindow {
         ));
         left.addSubview(&push_button(
             mtm,
-            left_w - 52.0,
-            48.0,
-            36.0,
+            steppers.sensitivity_plus_x,
+            steppers.row_y,
+            steppers.button_w,
             24.0,
             "+",
             sel!(edgeSensUp:),
             None,
+        ));
+        left.addSubview(&caption(
+            mtm,
+            16.0,
+            22.0,
+            left_w - 32.0,
+            &format!(
+                "Active: {} · L {} · R {} · T {} · B {}",
+                if snap.edge_enabled { "On" } else { "Off" },
+                snap.edge_left,
+                snap.edge_right,
+                snap.edge_top,
+                snap.edge_bottom
+            ),
         ));
 
         let right = card(mtm, right_x, PAD, right_w, card_h);
@@ -706,7 +716,13 @@ impl SettingsWindow {
                 _ => "None".into(),
             }
         } else {
-            edge_slider_label(region).to_string()
+            match region {
+                EdgeRegion::Left => snap.edge_left.clone(),
+                EdgeRegion::Right => snap.edge_right.clone(),
+                EdgeRegion::Top => snap.edge_top.clone(),
+                EdgeRegion::Bottom => snap.edge_bottom.clone(),
+                _ => edge_slider_label(region).to_string(),
+            }
         };
         right.addSubview(&wrapping_label(
             mtm,
@@ -740,14 +756,21 @@ impl SettingsWindow {
                 Some("arrow.triangle.2.circlepath"),
             ));
         } else {
-            right.addSubview(&wrapping_label(
+            let cycle_sel = match region {
+                EdgeRegion::Left => sel!(cycleLeftEdge:),
+                EdgeRegion::Top => sel!(cycleTopEdge:),
+                EdgeRegion::Bottom => sel!(cycleBottomEdge:),
+                _ => sel!(cycleRightEdge:),
+            };
+            right.addSubview(&push_button(
                 mtm,
                 16.0,
-                card_h - 140.0,
+                card_h - 132.0,
                 right_w - 32.0,
-                40.0,
-                "Always-on edge slides use the Brink defaults: left brightness, right volume, top keyboard light, bottom media scrub.",
-                12.0,
+                30.0,
+                "Cycle Edge Binding",
+                cycle_sel,
+                Some("arrow.triangle.2.circlepath"),
             ));
         }
 
@@ -1402,6 +1425,14 @@ define_class!(
         fn cycle_bottom_left(&self, _sender: &AnyObject) { crate::macos::safety::guard("cycleBottomLeft", || app::cycle_corner(EdgeRegion::BottomLeft)); }
         #[unsafe(method(cycleBottomRight:))]
         fn cycle_bottom_right(&self, _sender: &AnyObject) { crate::macos::safety::guard("cycleBottomRight", || app::cycle_corner(EdgeRegion::BottomRight)); }
+        #[unsafe(method(cycleLeftEdge:))]
+        fn cycle_left_edge(&self, _sender: &AnyObject) { crate::macos::safety::guard("cycleLeftEdge", || app::cycle_edge_binding(EdgeRegion::Left)); }
+        #[unsafe(method(cycleRightEdge:))]
+        fn cycle_right_edge(&self, _sender: &AnyObject) { crate::macos::safety::guard("cycleRightEdge", || app::cycle_edge_binding(EdgeRegion::Right)); }
+        #[unsafe(method(cycleTopEdge:))]
+        fn cycle_top_edge(&self, _sender: &AnyObject) { crate::macos::safety::guard("cycleTopEdge", || app::cycle_edge_binding(EdgeRegion::Top)); }
+        #[unsafe(method(cycleBottomEdge:))]
+        fn cycle_bottom_edge(&self, _sender: &AnyObject) { crate::macos::safety::guard("cycleBottomEdge", || app::cycle_edge_binding(EdgeRegion::Bottom)); }
         #[unsafe(method(toggleUpdates:))]
         fn toggle_updates(&self, _sender: &AnyObject) { crate::macos::safety::guard("toggleUpdates", app::toggle_update_checks); }
         #[unsafe(method(checkUpdates:))]

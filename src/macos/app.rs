@@ -73,6 +73,14 @@ pub struct Snapshot {
     pub top_enabled: bool,
     pub draw_enabled: bool,
     pub update_status: String,
+    pub preset_index: usize,
+    pub preset_titles: Vec<String>,
+    pub default_layout_name: String,
+    pub edge_left: String,
+    pub edge_right: String,
+    pub edge_top: String,
+    pub edge_bottom: String,
+    pub edge_settings: openpad_core::EdgeGestureSettings,
 }
 
 struct AppState {
@@ -112,14 +120,15 @@ fn with_state<R>(f: impl FnOnce(&mut AppState) -> R) -> Option<R> {
 
 pub fn snapshot() -> Snapshot {
     with_state(|state| {
-        let layout = state.engine.current_layout();
+        let layout = state.settings.default_layout();
+        let live = state.engine.current_layout();
         Snapshot {
             paused: state.settings.paused,
             trigger_name: state.settings.trigger_key.display_name().into(),
             permission: state.permission,
             tap: event_tap::is_tap_active(),
             trackpad: state.trackpad,
-            layout_name: layout.name.clone(),
+            layout_name: live.name.clone(),
             left_binding: layout.left_slider.binding.display_name().into(),
             right_binding: layout.right_slider.binding.display_name().into(),
             bottom_binding: layout.bottom_slider.binding.display_name().into(),
@@ -180,6 +189,14 @@ pub fn snapshot() -> Snapshot {
             top_enabled: layout.zones.top_buttons,
             draw_enabled: layout.zones.middle_draw,
             update_status: updater::status(),
+            preset_index: state.settings.selected_preset_index(),
+            preset_titles: PresetCatalog::popup_titles(&state.settings),
+            default_layout_name: layout.name.clone(),
+            edge_left: state.settings.edge_gestures.left.display_name().into(),
+            edge_right: state.settings.edge_gestures.right.display_name().into(),
+            edge_top: state.settings.edge_gestures.top.display_name().into(),
+            edge_bottom: state.settings.edge_gestures.bottom.display_name().into(),
+            edge_settings: state.settings.edge_gestures.clone(),
         }
     })
     .unwrap_or(Snapshot {
@@ -221,6 +238,14 @@ pub fn snapshot() -> Snapshot {
         top_enabled: true,
         draw_enabled: true,
         update_status: updater::status(),
+        preset_index: PresetCatalog::STARTER.len(),
+        preset_titles: PresetCatalog::popup_titles(&PresetCatalog::factory_settings()),
+        default_layout_name: "Everyday".into(),
+        edge_left: "Display Brightness".into(),
+        edge_right: "Volume".into(),
+        edge_top: "Keyboard Brightness".into(),
+        edge_bottom: "Media Scrub".into(),
+        edge_settings: openpad_core::EdgeGestureSettings::default(),
     })
 }
 
@@ -556,6 +581,18 @@ fn apply_runtime_with_login(state: &mut AppState, force_login_sync: bool) {
         state.settings.close_window_behavior == CloseWindowBehavior::MenuBarOnly,
     );
     store::save(&state.settings);
+    state.log.append(
+        ActivityKind::Info,
+        format!(
+            "Live settings applied · {} · edges {}",
+            state.engine.current_layout().name,
+            if state.settings.edge_gestures.enabled {
+                "on"
+            } else {
+                "off"
+            }
+        ),
+    );
 }
 
 fn persist(mutate: impl FnOnce(&mut AppSettings)) {
@@ -687,24 +724,33 @@ pub fn add_button() {
 }
 
 pub fn apply_preset_index(index: usize) {
-    persist(|settings| {
-        let presets: Vec<_> = PresetCatalog::STARTER
+    with_state(|state| {
+        let catalog: Vec<_> = PresetCatalog::STARTER
             .iter()
             .chain(PresetCatalog::ALL.iter())
             .collect();
-        if let Some(preset) = presets.get(index) {
-            let mut layout = preset.make_layout();
-            if let Some(existing) = settings.layouts.iter().position(|item| {
-                item.preset_identifier.as_deref() == Some(preset.id) || item.name == preset.name
-            }) {
-                layout.id = settings.layouts[existing].id;
-                settings.layouts[existing] = layout.clone();
-            } else {
-                settings.layouts.push(layout.clone());
+        if let Some(preset) = catalog.get(index) {
+            state.settings.apply_catalog_preset(preset.id);
+        } else {
+            let custom_index = index.saturating_sub(catalog.len());
+            if let Some(id) = state
+                .settings
+                .custom_presets
+                .get(custom_index)
+                .map(|preset| preset.id)
+            {
+                state.settings.apply_custom_preset(id);
             }
-            settings.default_layout_id = layout.id;
         }
+        apply_runtime(state);
+        let settings = state.settings.clone();
+        state.engine.apply_user_preset(settings);
+        state.log.append(
+            ActivityKind::Info,
+            format!("Preset {} is live", state.engine.current_layout().name),
+        );
     });
+    window::refresh_if_visible();
 }
 
 pub fn save_custom_preset() {
@@ -774,6 +820,10 @@ pub fn nudge_edge_sensitivity(delta: f64) {
 
 pub fn cycle_corner(region: EdgeRegion) {
     persist(|settings| settings.edge_gestures.cycle_corner(region));
+}
+
+pub fn cycle_edge_binding(region: EdgeRegion) {
+    persist(|settings| settings.edge_gestures.cycle_edge(region));
 }
 
 pub fn toggle_update_checks() {

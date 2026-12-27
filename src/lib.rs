@@ -50,8 +50,10 @@ pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
 pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};
 pub use trackpad::{MockTrackpadInputProvider, TrackpadFrame, TrackpadTouch};
 pub use ui::{
-    clutching_detail, edge_slider_label, next_slider_binding, pad_status_detail, pad_status_title,
-    permission_pill, PermissionPill, SettingsPane, TrackpadDiagram, OPENSUITE_CONFIG_DISPLAY,
+    clutching_detail, diagram_region_label, edge_slider_label, edge_stepper_layout,
+    landscape_trackpad_frame, next_slider_binding, pad_status_detail, pad_status_title,
+    permission_pill, stepper_controls_overlap, PermissionPill, SettingsPane, StepperControlLayout,
+    TrackpadDiagram, OPENSUITE_CONFIG_DISPLAY, TRACKPAD_DIAGRAM_ASPECT,
 };
 pub use unistroke::{RecognitionResult, UnistrokeRecognizer, UnistrokeTemplate};
 pub use update::{ReleaseInfo, UpdateCatalog, UpdateError};

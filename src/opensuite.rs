@@ -86,6 +86,10 @@ struct PartialEdge {
     top_right: Option<crate::action::PadAction>,
     bottom_left: Option<crate::action::PadAction>,
     bottom_right: Option<crate::action::PadAction>,
+    left: Option<crate::binding::SliderBinding>,
+    right: Option<crate::binding::SliderBinding>,
+    top: Option<crate::binding::SliderBinding>,
+    bottom: Option<crate::binding::SliderBinding>,
 }
 
 impl PartialEdge {
@@ -113,6 +117,18 @@ impl PartialEdge {
         }
         if let Some(action) = self.bottom_right {
             settings.bottom_right = action;
+        }
+        if let Some(binding) = self.left {
+            settings.left = binding;
+        }
+        if let Some(binding) = self.right {
+            settings.right = binding;
+        }
+        if let Some(binding) = self.top {
+            settings.top = binding;
+        }
+        if let Some(binding) = self.bottom {
+            settings.bottom = binding;
         }
     }
 }

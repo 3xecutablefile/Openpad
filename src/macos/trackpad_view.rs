@@ -6,7 +6,10 @@ use objc2::DefinedClass;
 use objc2::{class, define_class, msg_send, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSColor, NSEvent, NSView};
 use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
-use openpad_core::{EdgeGestureSettings, EdgeRegion, PadRect, TrackpadDiagram};
+use openpad_core::{
+    diagram_region_label, landscape_trackpad_frame, EdgeGestureSettings, EdgeRegion, PadRect,
+    TrackpadDiagram,
+};
 use std::cell::{Cell, RefCell};
 
 pub struct TrackpadIvars {
@@ -77,12 +80,16 @@ impl TrackpadDiagramView {
 
     fn diagram(&self) -> TrackpadDiagram {
         let bounds = self.bounds();
-        let inset = 10.0;
+        let gutter_x = 10.0;
+        let gutter_y = 10.0;
+        let available_w = (bounds.size.width - gutter_x * 2.0).max(180.0);
+        let available_h = (bounds.size.height - gutter_y * 2.0).max(120.0);
+        let fitted = landscape_trackpad_frame(available_w, available_h);
         let pad = PadRect::new(
-            inset,
-            inset,
-            (bounds.size.width - inset * 2.0).max(1.0),
-            (bounds.size.height - inset * 2.0).max(1.0),
+            (bounds.size.width - fitted.width) / 2.0,
+            (bounds.size.height - fitted.height) / 2.0,
+            fitted.width,
+            fitted.height,
         );
         TrackpadDiagram::new(pad, self.ivars().settings.borrow().clone())
     }
@@ -92,6 +99,7 @@ impl TrackpadDiagramView {
         let diagram = self.diagram();
         let selected = self.ivars().selected.get();
         let enabled = self.ivars().enabled.get();
+        let settings = self.ivars().settings.borrow().clone();
         unsafe {
             NSColor::clearColor().setFill();
             let bg = NSRect::new(NSPoint::new(0.0, 0.0), bounds.size);
@@ -135,40 +143,22 @@ impl TrackpadDiagramView {
                 fill_region(&diagram, region, region == selected, &accent, 0.28, 0.55);
             }
 
-            draw_label(
-                "Bright",
-                ns_rect(diagram.region_rect(EdgeRegion::Left)),
-                9.0,
-            );
-            draw_label("Vol", ns_rect(diagram.region_rect(EdgeRegion::Right)), 9.0);
-            draw_label("Keys", ns_rect(diagram.region_rect(EdgeRegion::Top)), 9.0);
-            draw_label(
-                "Scrub",
-                ns_rect(diagram.region_rect(EdgeRegion::Bottom)),
-                9.0,
-            );
-
-            let corners = self.ivars().corners.borrow();
-            draw_label(
-                &short_label(&corners[0]),
-                ns_rect(diagram.region_rect(EdgeRegion::TopLeft)),
-                8.0,
-            );
-            draw_label(
-                &short_label(&corners[1]),
-                ns_rect(diagram.region_rect(EdgeRegion::TopRight)),
-                8.0,
-            );
-            draw_label(
-                &short_label(&corners[2]),
-                ns_rect(diagram.region_rect(EdgeRegion::BottomLeft)),
-                8.0,
-            );
-            draw_label(
-                &short_label(&corners[3]),
-                ns_rect(diagram.region_rect(EdgeRegion::BottomRight)),
-                8.0,
-            );
+            for region in [
+                EdgeRegion::Left,
+                EdgeRegion::Right,
+                EdgeRegion::Top,
+                EdgeRegion::Bottom,
+                EdgeRegion::TopLeft,
+                EdgeRegion::TopRight,
+                EdgeRegion::BottomLeft,
+                EdgeRegion::BottomRight,
+            ] {
+                draw_region_label(
+                    &diagram_region_label(region, &settings),
+                    label_rect(&diagram, region),
+                    region,
+                );
+            }
 
             let hint = if enabled {
                 "Click an edge or corner"
@@ -177,6 +167,7 @@ impl TrackpadDiagramView {
             };
             draw_centered(hint, silhouette, 11.0);
         }
+        let _ = self.ivars().corners.borrow();
     }
 }
 
@@ -185,6 +176,37 @@ fn ns_rect(rect: PadRect) -> NSRect {
         NSPoint::new(rect.x, rect.y),
         NSSize::new(rect.width, rect.height),
     )
+}
+
+fn label_rect(diagram: &TrackpadDiagram, region: EdgeRegion) -> NSRect {
+    let pad = diagram.pad;
+    let region_rect = diagram.region_rect(region);
+    let mut rect = match region {
+        EdgeRegion::Left => NSRect::new(
+            NSPoint::new(region_rect.x + region_rect.width + 4.0, region_rect.y),
+            NSSize::new(78.0, region_rect.height),
+        ),
+        EdgeRegion::Right => NSRect::new(
+            NSPoint::new(region_rect.x - 82.0, region_rect.y),
+            NSSize::new(78.0, region_rect.height),
+        ),
+        EdgeRegion::TopLeft | EdgeRegion::BottomLeft => NSRect::new(
+            NSPoint::new(region_rect.x + 4.0, region_rect.y),
+            NSSize::new(region_rect.width + 36.0, region_rect.height),
+        ),
+        EdgeRegion::TopRight | EdgeRegion::BottomRight => NSRect::new(
+            NSPoint::new(region_rect.x - 36.0, region_rect.y),
+            NSSize::new(region_rect.width + 32.0, region_rect.height),
+        ),
+        _ => ns_rect(region_rect),
+    };
+    if rect.origin.x < pad.x + 2.0 {
+        rect.origin.x = pad.x + 2.0;
+    }
+    if rect.origin.x + rect.size.width > pad.x + pad.width - 2.0 {
+        rect.origin.x = pad.x + pad.width - 2.0 - rect.size.width;
+    }
+    rect
 }
 
 fn fill_region(
@@ -219,21 +241,56 @@ fn fill_region(
     }
 }
 
-fn short_label(text: &str) -> String {
-    if text.chars().count() <= 8 {
-        text.to_string()
-    } else {
-        format!("{}…", text.chars().take(7).collect::<String>())
+fn draw_region_label(text: &str, region: NSRect, kind: EdgeRegion) {
+    if region.size.width < 18.0 || region.size.height < 12.0 {
+        return;
+    }
+    let size = if kind.is_corner() { 9.0 } else { 10.0 };
+    let lines = wrap_label(text, region.size.width - 8.0, size);
+    let line_h = size + 2.0;
+    let total_h = line_h * lines.len() as f64;
+    let mut y = region.origin.y
+        + (region.size.height - total_h) / 2.0
+        + (lines.len() as f64 - 1.0) * line_h;
+    for line in lines {
+        let width = line.chars().count() as f64 * size * 0.52;
+        let x = region.origin.x + ((region.size.width - width) / 2.0).max(2.0);
+        draw_text(&line, x, y, size, kind.is_corner());
+        y -= line_h;
     }
 }
 
-fn draw_label(text: &str, rect: NSRect, size: f64) {
-    if rect.size.width < 18.0 || rect.size.height < 12.0 {
-        return;
+fn wrap_label(text: &str, max_width: f64, size: f64) -> Vec<String> {
+    let char_w = size * 0.52;
+    let max_chars = ((max_width / char_w).floor() as usize).max(4);
+    if text.chars().count() <= max_chars {
+        return vec![text.to_string()];
     }
-    let x = rect.origin.x + 4.0;
-    let y = rect.origin.y + (rect.size.height - size) / 2.0;
-    draw_text(text, x, y, size, false);
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let next = if current.is_empty() {
+            word.to_string()
+        } else {
+            format!("{current} {word}")
+        };
+        if next.chars().count() <= max_chars {
+            current = next;
+        } else {
+            if !current.is_empty() {
+                lines.push(current);
+            }
+            current = word.to_string();
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        vec![text.to_string()]
+    } else {
+        lines
+    }
 }
 
 fn draw_centered(text: &str, rect: NSRect, size: f64) {

@@ -225,3 +225,143 @@ fn edge_hit_tester_classifies_corners_and_edges() {
         EdgeRegion::None
     );
 }
+
+#[test]
+fn edge_and_corner_bindings_round_trip_through_settings_json() {
+    let mut settings = PresetCatalog::factory_settings();
+    settings.edge_gestures.enabled = true;
+    settings.edge_gestures.left = SliderBinding::Volume;
+    settings.edge_gestures.right = SliderBinding::DisplayBrightness;
+    settings.edge_gestures.top = SliderBinding::MediaScrub;
+    settings.edge_gestures.bottom = SliderBinding::KeyboardBrightness;
+    settings.edge_gestures.top_left = PadAction::Spotlight;
+    settings.edge_gestures.top_right = PadAction::PlayPause;
+    settings.edge_gestures.bottom_left = PadAction::ShowDesktop;
+    settings.edge_gestures.bottom_right = PadAction::Screenshot;
+    settings.edge_gestures.edge_width = 0.11;
+    settings.edge_gestures.sensitivity = 1.75;
+
+    let data = LayoutCodec::export_settings(&settings).unwrap();
+    let json = String::from_utf8(data.clone()).unwrap();
+    assert!(json.contains("\"left\""), "{json}");
+    assert!(json.contains("\"right\""), "{json}");
+    assert!(json.contains("\"top\""), "{json}");
+    assert!(json.contains("\"bottom\""), "{json}");
+
+    let decoded = LayoutCodec::import_settings(&data).unwrap();
+    assert!(decoded.edge_gestures.enabled);
+    assert_eq!(decoded.edge_gestures.left, SliderBinding::Volume);
+    assert_eq!(
+        decoded.edge_gestures.right,
+        SliderBinding::DisplayBrightness
+    );
+    assert_eq!(decoded.edge_gestures.top, SliderBinding::MediaScrub);
+    assert_eq!(
+        decoded.edge_gestures.bottom,
+        SliderBinding::KeyboardBrightness
+    );
+    assert_eq!(decoded.edge_gestures.top_left, PadAction::Spotlight);
+    assert_eq!(decoded.edge_gestures.top_right, PadAction::PlayPause);
+    assert_eq!(decoded.edge_gestures.bottom_left, PadAction::ShowDesktop);
+    assert_eq!(decoded.edge_gestures.bottom_right, PadAction::Screenshot);
+    assert!((decoded.edge_gestures.edge_width - 0.11).abs() < 0.0001);
+    assert!((decoded.edge_gestures.sensitivity - 1.75).abs() < 0.0001);
+}
+
+#[test]
+fn live_engine_uses_updated_edge_bindings_without_restart() {
+    let mut settings = PresetCatalog::factory_settings();
+    settings.edge_gestures.enabled = true;
+    let mut engine = PadEngine::new(settings.clone());
+
+    engine.handle_frame(&timed(1.00, 0.97, 0.20));
+    let volume = engine.handle_frame(&timed(1.05, 0.97, 0.50));
+    assert!(volume.actions.contains(&PadAction::VolumeUp));
+
+    settings.edge_gestures.right = SliderBinding::DisplayBrightness;
+    settings.edge_gestures.left = SliderBinding::Volume;
+    settings.edge_gestures.top_left = PadAction::Mute;
+    engine.update_settings(settings);
+
+    engine.handle_frame(&lift(1.20));
+    engine.handle_frame(&timed(2.00, 0.97, 0.20));
+    let brightness = engine.handle_frame(&timed(2.05, 0.97, 0.50));
+    assert!(brightness.actions.contains(&PadAction::BrightnessUp));
+    assert!(!brightness.actions.contains(&PadAction::VolumeUp));
+
+    engine.handle_frame(&lift(2.20));
+    engine.handle_frame(&timed(3.00, 0.03, 0.70));
+    let left_volume = engine.handle_frame(&timed(3.05, 0.03, 0.40));
+    assert!(left_volume.actions.contains(&PadAction::VolumeDown));
+
+    engine.handle_frame(&lift(3.20));
+    engine.handle_frame(&timed(4.00, 0.04, 0.96));
+    engine.handle_frame(&lift(4.08));
+    engine.handle_frame(&timed(4.22, 0.05, 0.95));
+    let corner = engine.handle_frame(&lift(4.30));
+    assert_eq!(corner.actions, vec![PadAction::Mute]);
+}
+
+#[test]
+fn enabling_edge_gestures_hot_reloads_the_live_engine() {
+    let mut settings = PresetCatalog::factory_settings();
+    assert!(!settings.edge_gestures.enabled);
+    let mut engine = PadEngine::new(settings.clone());
+    engine.handle_frame(&timed(1.00, 0.97, 0.20));
+    let idle = engine.handle_frame(&timed(1.05, 0.97, 0.50));
+    assert!(idle.actions.is_empty());
+
+    settings.edge_gestures.enabled = true;
+    engine.update_settings(settings);
+    engine.handle_frame(&timed(2.00, 0.97, 0.20));
+    let live = engine.handle_frame(&timed(2.05, 0.97, 0.50));
+    assert!(live.actions.contains(&PadAction::VolumeUp));
+}
+
+#[test]
+fn default_edge_bindings_route_every_always_on_action() {
+    let settings = EdgeGestureSettings::default();
+    assert_eq!(settings.left, SliderBinding::DisplayBrightness);
+    assert_eq!(settings.right, SliderBinding::Volume);
+    assert_eq!(settings.top, SliderBinding::KeyboardBrightness);
+    assert_eq!(settings.bottom, SliderBinding::MediaScrub);
+    assert_eq!(settings.top_left, PadAction::MissionControl);
+    assert_eq!(settings.top_right, PadAction::Mute);
+    assert_eq!(settings.bottom_left, PadAction::LockScreen);
+    assert_eq!(settings.bottom_right, PadAction::Spotlight);
+
+    assert_eq!(
+        settings.edge_binding(EdgeRegion::Left).action_for(-1),
+        PadAction::BrightnessDown
+    );
+    assert_eq!(
+        settings.edge_binding(EdgeRegion::Right).action_for(1),
+        PadAction::VolumeUp
+    );
+    assert_eq!(
+        settings.edge_binding(EdgeRegion::Top).action_for(1),
+        PadAction::KeyboardBrightnessUp
+    );
+    assert!(matches!(
+        settings.edge_binding(EdgeRegion::Bottom).action_for(1),
+        PadAction::KeyboardShortcut { key_code: 124, .. }
+    ));
+}
+
+#[test]
+fn light_edge_touches_still_start_a_slide() {
+    let mut engine = enabled_engine();
+    let mut start = TrackpadTouch::new(1, 0.97, 0.20);
+    start.size = 0.03;
+    let mut moved = TrackpadTouch::new(1, 0.97, 0.50);
+    moved.size = 0.03;
+    engine.handle_frame(&TrackpadFrame {
+        timestamp: 1.00,
+        touches: vec![start],
+    });
+    let output = engine.handle_frame(&TrackpadFrame {
+        timestamp: 1.05,
+        touches: vec![moved],
+    });
+    assert!(output.actions.contains(&PadAction::VolumeUp));
+}
