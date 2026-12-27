@@ -56,7 +56,7 @@ Slider bindings: Volume, Display Brightness, Keyboard Brightness, Scroll, Zoom, 
 
 ## Edge & Corner Gestures
 
-This mode is off until you enable it from the menu bar or **Open OpenPad… → Edge & Corners**.
+This mode is off until you enable it from the menu bar or **Open OpenPad… → Trackpad**.
 
 | Gesture | Default |
 | --- | --- |
@@ -109,7 +109,7 @@ Raw trackpad coordinates do not need Accessibility. Freezing the pointer, hiding
 | **27.3+** | System Settings → Privacy & Security → **System & App Protection Override** |
 
 1. Launch OpenPad.
-2. Allow the prompt, or open Settings → Overview → **Request Permission**.
+2. Allow the prompt, or open OpenPad → Draw → **Open Settings** on the permission pill.
 3. Turn OpenPad on in the pane for your macOS version.
 4. After an ad-hoc rebuild, remove the old entry and add `OpenPad.app` again.
 
@@ -119,15 +119,11 @@ Without that permission, volume, brightness, playback, Mission Control, and open
 
 ## GUI app
 
-Choose **Open OpenPad…** in the menu bar to open a native AppKit window:
+Choose **Open OpenPad…** in the menu bar to open a native AppKit window with a translucent titlebar and three panes:
 
-- **Overview** — Enabled/Paused, Accessibility status, event-tap status, and Test buttons.
-- **Zones & Actions** — enable zones, bind sliders, and edit the top button (shortcuts, apps, URLs, media, shell).
-- **Presets** — starter profiles, the full layout catalog, and custom presets.
-- **Shapes / Layouts & Apps** — built-in shapes and per-app layout rules.
-- **Edge & Corners** — enable always-on edge sliders, change edge width and sensitivity, and cycle corner double-tap actions.
-- **Trigger & Appearance** — hold vs toggle, freeze cursor while active, haptics, HUD, Launch at Login, Dock vs menu-bar-only.
-- **Backup & Diagnostics** — export/import JSON, reset, in-memory activity log, permission, event-tap status, and **Check for Updates…**.
+- **Draw** — Active/Idle/Paused status, pause/resume, Accessibility permission pill, freeze cursor, continuous clutching, trigger key, hold vs toggle, haptics, HUD, hold-to-pad zones, the centered top button, presets, and shapes.
+- **Trackpad** — an interactive trackpad diagram for the four edge sliders and four corner double-taps, plus edge width, sensitivity, and hold-to-pad slider bindings.
+- **Settings** — Launch at Login, Dock vs menu-bar-only, shared OpenSuite config path (`~/.config/opensuite/config.json`), version, **Check for Updates**, export/import JSON, reset, permission help, and the activity log.
 
 ## Use it
 

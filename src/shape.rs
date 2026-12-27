@@ -52,7 +52,11 @@ impl ShapeLibrary {
             ShapeDefinition::new(
                 "Circle",
                 PadAction::MissionControl,
-                vec![UnistrokeTemplate::new("Circle", Self::circle_points(48), true)],
+                vec![UnistrokeTemplate::new(
+                    "Circle",
+                    Self::circle_points(48),
+                    true,
+                )],
                 true,
                 true,
             ),
@@ -132,8 +136,16 @@ impl ShapeLibrary {
         for sample in samples {
             for shape in shapes {
                 for template in &shape.templates {
-                    let score = recognizer.similarity(sample, &template.raw_points, shape.rotation_invariant);
-                    if best.as_ref().map(|current| score > current.1).unwrap_or(true) {
+                    let score = recognizer.similarity(
+                        sample,
+                        &template.raw_points,
+                        shape.rotation_invariant,
+                    );
+                    if best
+                        .as_ref()
+                        .map(|current| score > current.1)
+                        .unwrap_or(true)
+                    {
                         best = Some((shape.clone(), score));
                     }
                 }
@@ -238,10 +250,7 @@ impl ShapeTrainer {
         true
     }
 
-    pub fn similarity_warning(
-        &self,
-        shapes: &[ShapeDefinition],
-    ) -> Option<(ShapeDefinition, f64)> {
+    pub fn similarity_warning(&self, shapes: &[ShapeDefinition]) -> Option<(ShapeDefinition, f64)> {
         let closest = ShapeLibrary::closest_existing_shape(&self.samples, shapes)?;
         if closest.1 >= ShapeLibrary::SIMILARITY_WARNING_THRESHOLD {
             Some(closest)

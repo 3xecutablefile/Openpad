@@ -12,23 +12,12 @@ use crate::trackpad::{TrackpadFrame, TrackpadTouch};
 use crate::zone::{PadZone, ZoneHitTester};
 use std::collections::HashMap;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct PadEngineOutput {
     pub suppress_pointer: bool,
     pub haptic_tick: bool,
     pub actions: Vec<PadAction>,
     pub hud: HUDState,
-}
-
-impl Default for PadEngineOutput {
-    fn default() -> Self {
-        Self {
-            suppress_pointer: false,
-            haptic_tick: false,
-            actions: Vec::new(),
-            hud: HUDState::hidden(),
-        }
-    }
 }
 
 /// Hardware-independent state machine: modifier gating, zone routing,

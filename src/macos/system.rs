@@ -51,7 +51,9 @@ type SetBrightness = unsafe extern "C" fn(u32, f32) -> i32;
 
 fn display_services() -> (Option<GetBrightness>, Option<SetBrightness>) {
     unsafe {
-        let Ok(path) = CString::new("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices") else {
+        let Ok(path) = CString::new(
+            "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices",
+        ) else {
             return (None, None);
         };
         let handle = dlopen(path.as_ptr(), RTLD_NOW);
@@ -67,8 +69,16 @@ fn display_services() -> (Option<GetBrightness>, Option<SetBrightness>) {
         let get = dlsym(handle, get_name.as_ptr());
         let set = dlsym(handle, set_name.as_ptr());
         (
-            if get.is_null() { None } else { Some(std::mem::transmute(get)) },
-            if set.is_null() { None } else { Some(std::mem::transmute(set)) },
+            if get.is_null() {
+                None
+            } else {
+                Some(std::mem::transmute(get))
+            },
+            if set.is_null() {
+                None
+            } else {
+                Some(std::mem::transmute(set))
+            },
         )
     }
 }
@@ -213,7 +223,9 @@ pub fn brightness() -> f32 {
 pub fn set_brightness(value: f32) {
     let (_, set) = display_services();
     let clamped = value.clamp(0.0, 1.0);
-    let ok = set.map(|set| unsafe { set(CGMainDisplayID(), clamped) == 0 }).unwrap_or(false);
+    let ok = set
+        .map(|set| unsafe { set(CGMainDisplayID(), clamped) == 0 })
+        .unwrap_or(false);
     if !ok {
         post_media_key(if clamped > brightness() {
             NX_KEYTYPE_BRIGHTNESS_UP
@@ -254,7 +266,7 @@ fn post_media_key_edge(key: i32, down: bool) {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     use objc2_app_kit::NSEvent;
-    use objc2_foundation::{NSPoint, NSInteger};
+    use objc2_foundation::{NSInteger, NSPoint};
 
     let flags: usize = if down { 0xA00 } else { 0xB00 };
     let data1 = ((key << 16) | ((if down { 0xA } else { 0xB }) << 8)) as NSInteger;

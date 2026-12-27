@@ -18,6 +18,7 @@ pub mod presets;
 pub mod shape;
 pub mod slider;
 pub mod trackpad;
+pub mod ui;
 pub mod unistroke;
 pub mod update;
 pub mod zone;
@@ -48,6 +49,10 @@ pub use presets::{LayoutPreset, PresetCatalog};
 pub use shape::{ShapeDefinition, ShapeLibrary, ShapeMatch, ShapeTrainer};
 pub use slider::{SliderConfiguration, SliderEngine, SliderUpdate};
 pub use trackpad::{MockTrackpadInputProvider, TrackpadFrame, TrackpadTouch};
+pub use ui::{
+    clutching_detail, edge_slider_label, next_slider_binding, pad_status_detail, pad_status_title,
+    permission_pill, PermissionPill, SettingsPane, TrackpadDiagram, OPENSUITE_CONFIG_DISPLAY,
+};
 pub use unistroke::{RecognitionResult, UnistrokeRecognizer, UnistrokeTemplate};
 pub use update::{ReleaseInfo, UpdateCatalog, UpdateError};
 pub use zone::{PadZone, ZoneEnablement, ZoneHitTester, ZoneMetrics};

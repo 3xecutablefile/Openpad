@@ -42,7 +42,10 @@ impl TrackpadFrame {
     }
 
     pub fn touching_count(&self) -> usize {
-        self.touches.iter().filter(|touch| touch.is_touching).count()
+        self.touches
+            .iter()
+            .filter(|touch| touch.is_touching)
+            .count()
     }
 }
 

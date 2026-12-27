@@ -199,23 +199,12 @@ impl EdgeHitTester {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct EdgeEngineOutput {
     pub suppress_pointer: bool,
     pub haptic_tick: bool,
     pub actions: Vec<PadAction>,
     pub hud: HUDState,
-}
-
-impl Default for EdgeEngineOutput {
-    fn default() -> Self {
-        Self {
-            suppress_pointer: false,
-            haptic_tick: false,
-            actions: Vec::new(),
-            hud: HUDState::hidden(),
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

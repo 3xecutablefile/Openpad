@@ -8,7 +8,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::thread;
+
+static STATUS: Mutex<String> = Mutex::new(String::new());
 
 static CHECK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static APPLY_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -17,6 +20,26 @@ const ALERT_FIRST_BUTTON: isize = 1000;
 
 pub fn current_version() -> String {
     bundle_version().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+}
+
+pub fn status() -> String {
+    STATUS
+        .lock()
+        .ok()
+        .map(|slot| {
+            if slot.is_empty() {
+                "Ready".into()
+            } else {
+                slot.clone()
+            }
+        })
+        .unwrap_or_else(|| "Ready".into())
+}
+
+fn set_status(message: impl Into<String>) {
+    if let Ok(mut slot) = STATUS.lock() {
+        *slot = message.into();
+    }
 }
 
 pub fn check_on_launch(enabled: bool) {
@@ -33,6 +56,8 @@ fn check(manual: bool) {
     if CHECK_IN_FLIGHT.swap(true, Ordering::SeqCst) {
         return;
     }
+    set_status("Checking…");
+    crate::macos::window::refresh_if_visible();
     thread::spawn(move || {
         let result = fetch_latest();
         CHECK_IN_FLIGHT.store(false, Ordering::SeqCst);
@@ -49,17 +74,25 @@ fn present_result(result: Result<openpad_core::ReleaseInfo, String>, manual: boo
     match result {
         Ok(release) => {
             if UpdateCatalog::is_newer(&current_version(), &release.version) {
+                set_status(format!("OpenPad {} is available", release.version));
+                crate::macos::window::refresh_if_visible();
                 if confirm_update(&release.version) {
                     apply_update(release);
                 }
-            } else if manual {
-                alert(
-                    "OpenPad is up to date",
-                    &format!("Version {} is the latest release.", current_version()),
-                );
+            } else {
+                set_status(format!("Up to date ({})", current_version()));
+                crate::macos::window::refresh_if_visible();
+                if manual {
+                    alert(
+                        "OpenPad is up to date",
+                        &format!("Version {} is the latest release.", current_version()),
+                    );
+                }
             }
         }
         Err(error) => {
+            set_status("Could not check for updates");
+            crate::macos::window::refresh_if_visible();
             safety::log_line(&format!("OpenPad update check failed: {error}"));
             if manual {
                 alert("Could not check for updates", &error);
