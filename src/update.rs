@@ -1,5 +1,7 @@
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseInfo {
@@ -36,6 +38,8 @@ impl UpdateCatalog {
         "https://api.github.com/repos/3xecutablefile/Openpad/releases/latest";
     pub const ZIP_NAME: &'static str = "OpenPad.app.zip";
     pub const SUMS_NAME: &'static str = "SHA256SUMS.txt";
+    pub const BUNDLE_IDENTIFIER: &'static str = "app.openpad.OpenPad";
+    pub const RELAUNCH_HELPER_TIMEOUT_TICKS: u32 = 100;
 
     pub fn parse_latest_release(data: &[u8]) -> Result<ReleaseInfo, UpdateError> {
         let raw: GithubRelease = serde_json::from_slice(data).map_err(UpdateError::Json)?;
@@ -93,6 +97,154 @@ impl UpdateCatalog {
             out.push_str(&format!("{byte:02x}"));
         }
         out
+    }
+
+    pub fn parse_semver(value: &str) -> Option<(u64, u64, u64)> {
+        let normalized = normalize_version(value);
+        let mut parts = normalized.split('.');
+        let major = parts.next()?.parse().ok()?;
+        let minor = parts.next()?.parse().ok()?;
+        let patch = parts.next()?;
+        if parts.next().is_some()
+            || patch.is_empty()
+            || !patch.chars().all(|ch| ch.is_ascii_digit())
+        {
+            return None;
+        }
+        Some((major, minor, patch.parse().ok()?))
+    }
+
+    pub fn plist_string_value(plist: &str, key: &str) -> Option<String> {
+        let needle = format!("<key>{key}</key>");
+        let mut search = plist;
+        while let Some(index) = search.find(&needle) {
+            let rest = search[index + needle.len()..].trim_start();
+            if let Some(after) = rest.strip_prefix("<string>") {
+                let end = after.find("</string>")?;
+                return Some(after[..end].to_string());
+            }
+            search = &search[index + needle.len()..];
+        }
+        None
+    }
+
+    pub fn validate_unpacked_bundle(
+        plist: &str,
+        expected_version: &str,
+        current_version: &str,
+    ) -> Result<(), String> {
+        let bundle_id = Self::plist_string_value(plist, "CFBundleIdentifier")
+            .ok_or_else(|| "The update Info.plist is missing CFBundleIdentifier".to_string())?;
+        if bundle_id != Self::BUNDLE_IDENTIFIER {
+            return Err(format!(
+                "The update CFBundleIdentifier is {bundle_id}, expected {}",
+                Self::BUNDLE_IDENTIFIER
+            ));
+        }
+        let version_text = Self::plist_string_value(plist, "CFBundleShortVersionString")
+            .ok_or_else(|| {
+                "The update Info.plist is missing CFBundleShortVersionString".to_string()
+            })?;
+        let Some(version) = Self::parse_semver(&version_text) else {
+            return Err(format!(
+                "The update CFBundleShortVersionString {version_text} is not valid semver"
+            ));
+        };
+        let matches_expected = Self::parse_semver(expected_version) == Some(version);
+        let newer_than_running = Self::parse_semver(current_version)
+            .map(|current| version > current)
+            .unwrap_or(false);
+        if matches_expected || newer_than_running {
+            Ok(())
+        } else {
+            Err(format!(
+                "The update version {version_text} does not match {expected_version} and is not newer than {current_version}"
+            ))
+        }
+    }
+
+    pub fn bundle_backup_path(destination: &Path) -> PathBuf {
+        destination.with_extension("app.old")
+    }
+
+    pub fn replace_bundle_with<F>(source: &Path, destination: &Path, copy: F) -> Result<(), String>
+    where
+        F: FnOnce(&Path, &Path) -> Result<(), String>,
+    {
+        let backup = Self::bundle_backup_path(destination);
+        remove_path(&backup);
+        let had_destination = destination.exists();
+        if had_destination {
+            fs::rename(destination, &backup).map_err(|error| error.to_string())?;
+        }
+        match copy(source, destination) {
+            Ok(()) => {
+                remove_path(&backup);
+                Ok(())
+            }
+            Err(error) => {
+                remove_path(destination);
+                if had_destination && backup.exists() {
+                    if let Err(restore_error) = fs::rename(&backup, destination) {
+                        return Err(format!(
+                            "{error}; also failed to restore the previous OpenPad.app: {restore_error}"
+                        ));
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
+
+    pub fn relaunch_helper_script() -> String {
+        format!(
+            "pid=\"$1\"; app=\"$2\"; i=0; while kill -0 \"$pid\" 2>/dev/null; do i=$((i+1)); if [ \"$i\" -ge {} ]; then break; fi; sleep 0.1; done; /usr/bin/open -n \"$app\"",
+            Self::RELAUNCH_HELPER_TIMEOUT_TICKS
+        )
+    }
+
+    pub fn relaunch_helper_command(pid: u32, bundle_path: &str) -> (String, Vec<String>) {
+        (
+            "/bin/sh".into(),
+            vec![
+                "-c".into(),
+                Self::relaunch_helper_script(),
+                "_".into(),
+                pid.to_string(),
+                bundle_path.into(),
+            ],
+        )
+    }
+
+    pub fn should_prompt_for_update(
+        current: &str,
+        latest: &str,
+        skipped_version: Option<&str>,
+        deferred_version: Option<&str>,
+        manual: bool,
+    ) -> bool {
+        if !Self::is_newer(current, latest) {
+            return false;
+        }
+        if manual {
+            return true;
+        }
+        let latest = normalize_version(latest);
+        if skipped_version.map(normalize_version).as_deref() == Some(latest.as_str()) {
+            return false;
+        }
+        if deferred_version.map(normalize_version).as_deref() == Some(latest.as_str()) {
+            return false;
+        }
+        true
+    }
+}
+
+fn remove_path(path: &Path) {
+    if path.is_dir() {
+        let _ = fs::remove_dir_all(path);
+    } else if path.exists() {
+        let _ = fs::remove_file(path);
     }
 }
 
