@@ -35,7 +35,7 @@ Requires macOS 14+ and a built-in or Magic Trackpad.
 ## Performance
 
 - **Idle:** 0% CPU target. Modifier and pointer events pass through the HID event tap with no allocation. Raw trackpad frames are ignored until the pad is engaged, unless optional Edge & Corner Gestures are enabled.
-- **HUD:** The overlay is ordered out and unrendered while the pad is inactive.
+- **HUD:** The overlay is ordered out and unrendered while the pad is inactive. Volume and brightness use a compact right-edge pill that stays hidden at launch and while idle, appears only while those controls are in use, and fades out shortly after adjustments stop.
 - **Settings:** The AppKit window is built only when you open it from the menu bar.
 - **Updates:** OpenPad checks the latest GitHub Release once at launch, from **Check for Updates…**, and on a six-hour `NSTimer`. There is no idle polling loop.
 - **Release binary:** `opt-level = "z"`, LTO, one codegen unit, stripped, `panic = "unwind"`.
@@ -137,7 +137,7 @@ Choose **Open OpenPad…** in the menu bar to open a native AppKit window with a
 
 If you run out of trackpad while sliding a level control such as volume or brightness, lift and put your finger back down: OpenPad keeps the previous slider position and continues from there until you release the pad. Scroll does not use that continuation ceiling: keep the finger down and it keeps scrolling.
 
-While the pad is active, **Freeze Cursor While Active** (on by default) keeps the pointer still and ignores clicks so nothing behind OpenPad is pressed. The event tap prefers `.cghidEventTap` and falls back to `.cgSessionEventTap`. The HUD shows a live finger dot, the hovered zone or button, and the action that will fire when you lift.
+While the pad is active, **Freeze Cursor While Active** (on by default) keeps the pointer still and ignores clicks so nothing behind OpenPad is pressed. The event tap prefers `.cghidEventTap` and falls back to `.cgSessionEventTap`. The HUD shows a live finger dot, the hovered zone or button, and the action that will fire when you lift. Volume and brightness adjustments also show a small vertical pill on the right edge of the active screen.
 
 Other trigger keys: Left Option, Right/Left Command, Control, Left/Right Control, Fn/Globe, Left/Right Shift.
 

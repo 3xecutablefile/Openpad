@@ -223,17 +223,6 @@ fn draw_hud(view: &NSView, state: &HUDState) {
             let _: () = msg_send![&oval, fill];
         }
 
-        if let Some(level) = state.slider_level {
-            let bar = NSRect::new(
-                NSPoint::new(16.0, 8.0),
-                NSSize::new((bounds.size.width - 32.0) * level.clamp(0.0, 1.0), 4.0),
-            );
-            NSColor::systemBlueColor().setFill();
-            let bar_path: Retained<AnyObject> =
-                msg_send![class!(NSBezierPath), bezierPathWithRect: bar];
-            let _: () = msg_send![&bar_path, fill];
-        }
-
         if state.confirmation_flash {
             NSColor::systemBlueColor()
                 .colorWithAlphaComponent(0.25)

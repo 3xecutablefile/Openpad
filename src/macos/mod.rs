@@ -2,6 +2,7 @@ mod actions;
 mod app;
 mod event_tap;
 mod hud;
+mod level_hud;
 mod multitouch;
 mod permissions;
 mod safety;
